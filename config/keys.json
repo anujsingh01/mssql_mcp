@@ -1,0 +1,13 @@
+{
+  "owner": {
+    "label": "Owner",
+    "role": "owner",
+    "note": "Sees every row and every tool, including free SQL, the watchdog and the audit log."
+  },
+  "branch-chennai": {
+    "label": "Chennai branch manager",
+    "role": "branch",
+    "branches": ["Chennai"],
+    "note": "Sees only the Chennai branch. Can learn its rank among branches but never another branch's numbers."
+  }
+}

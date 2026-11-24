@@ -1,0 +1,385 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ask the Numbers</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a flow strip on top, a role picker, then a mock app window (key panel left, conversation right). */
+:root{
+  --bg:#eef1f4; --surface:#ffffff; --sunk:#e3e8ee; --line:#cfd7e0;
+  --ink:#16202c; --muted:#5a6878; --accent:#1f5f8b; --accent-soft:#dcebf5;
+  --gauge:#b9770e; --gauge-soft:#f7ead2;
+  --good:#1e7a46; --good-soft:#dcf1e4; --bad:#b4342b; --bad-soft:#f8e0dd;
+  --display:"Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body:"Instrument Sans", "Helvetica Neue", system-ui, sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f151c; --surface:#17202a; --sunk:#1f2a36; --line:#2c3a49;
+  --ink:#e6edf4; --muted:#93a3b5; --accent:#6fb3e0; --accent-soft:#1b3346;
+  --gauge:#e5a63c; --gauge-soft:#3a2d17;
+  --good:#5fcf8d; --good-soft:#173a27; --bad:#f08279; --bad-soft:#40201d; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f151c; --surface:#17202a; --sunk:#1f2a36; --line:#2c3a49;
+  --ink:#e6edf4; --muted:#93a3b5; --accent:#6fb3e0; --accent-soft:#1b3346;
+  --gauge:#e5a63c; --gauge-soft:#3a2d17;
+  --good:#5fcf8d; --good-soft:#173a27; --bad:#f08279; --bad-soft:#40201d; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 48px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(28px,4vw,40px);font-weight:700}
+h2{font-size:21px;font-weight:700}
+h3{font-size:16px;font-weight:600}
+p{margin:0}
+.lede{color:var(--muted);max-width:68ch}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--gauge-soft);color:var(--gauge)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;counter-reset:s}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 10px 12px;display:flex;flex-direction:column;gap:4px;text-align:left;transition:border-color .2s,background .2s}
+.step b{font-family:var(--mono);font-size:12px;color:var(--muted);font-weight:500}
+.step span{font-size:13px;font-weight:600;line-height:1.3}
+.step.on{border-color:var(--accent);background:var(--accent-soft)}
+.step.on b{color:var(--accent)}
+@media (max-width:900px){.flow{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:480px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* roles */
+.roles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.role{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:4px}
+.role small{color:var(--muted);font-size:12px;line-height:1.35}
+.role.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+@media (max-width:900px){.roles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:480px){.roles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* app window */
+.app{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 12px 40px -24px rgba(10,30,50,.45)}
+.bar{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--sunk);flex-wrap:wrap}
+.dots{display:flex;gap:6px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--line);display:block}
+.bar .name{font-family:var(--display);font-weight:700}
+.bar .who{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:13px}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--surface);display:grid;place-items:center;font-weight:700;font-size:12px}
+.keychip{font-family:var(--mono);font-size:12px;padding:3px 8px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+.body{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:620px}
+@media (max-width:860px){.body{grid-template-columns:1fr}}
+.side{border-right:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:18px;background:var(--surface)}
+@media (max-width:860px){.side{border-right:0;border-bottom:1px solid var(--line)}}
+.keycard{border:1px dashed var(--accent);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.keycard ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px;font-size:13px}
+.keycard li{display:flex;gap:8px;align-items:flex-start}
+.yes::before{content:"✓";color:var(--good);font-weight:700}
+.no::before{content:"✕";color:var(--bad);font-weight:700}
+.brief{display:flex;flex-direction:column;gap:8px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{background:var(--sunk);border-radius:8px;padding:9px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile .k{font-size:11px;color:var(--muted);line-height:1.25}
+.tile .v{font-family:var(--display);font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:12px;font-weight:600}
+.up{color:var(--good)}.down{color:var(--bad)}.flat{color:var(--muted)}
+.todo{background:var(--gauge-soft);border-radius:8px;padding:10px;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.todo b{color:var(--gauge);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+
+.chat{display:flex;flex-direction:column;min-width:0}
+.thread{flex:1;padding:18px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;max-height:640px}
+.msg{max-width:min(720px,100%);display:flex;flex-direction:column;gap:8px}
+.msg.me{align-self:flex-end;background:var(--accent);color:var(--surface);padding:10px 14px;border-radius:14px 14px 4px 14px;font-weight:500}
+.msg.bot{align-self:flex-start;background:var(--sunk);padding:14px;border-radius:14px 14px 14px 4px}
+.msg.bot.blocked{background:var(--bad-soft)}
+.msg.bot.blocked .lead{color:var(--bad)}
+.msg.bot.note{background:var(--gauge-soft)}
+.lead{font-weight:600}
+.big{font-family:var(--display);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.mini{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.mini th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:4px 6px;border-bottom:1px solid var(--line)}
+.mini td{padding:5px 6px;border-bottom:1px solid var(--line)}
+.mini td.n,.mini th.n{text-align:right}
+.tablewrap{overflow-x:auto}
+.wf{display:flex;flex-direction:column;gap:5px;font-size:13px}
+.wf .row{display:grid;grid-template-columns:150px minmax(0,1fr) 70px;gap:8px;align-items:center}
+.wf .track{height:14px;position:relative;background:transparent}
+.wf .seg{position:absolute;top:0;height:14px;border-radius:3px}
+.wf .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+@media (max-width:480px){.wf .row{grid-template-columns:100px minmax(0,1fr) 56px}}
+.rank{display:flex;gap:3px;flex-wrap:wrap}
+.rank i{width:16px;height:22px;border-radius:3px;background:var(--line);display:block}
+.rank i.me{background:var(--accent)}
+details.receipt{background:var(--surface);border:1px solid var(--line);border-radius:8px;font-size:13px}
+details.receipt summary{cursor:pointer;padding:7px 10px;font-family:var(--mono);font-size:12px;color:var(--muted);list-style:none;display:flex;gap:8px;align-items:center}
+details.receipt summary::before{content:"▸";transition:transform .2s}
+details.receipt[open] summary::before{transform:rotate(90deg)}
+.rc{padding:4px 12px 12px;display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px}
+.rc dt{color:var(--muted)}
+.rc dd{margin:0}
+.rc .fresh{color:var(--good);font-weight:600}
+.rc .warn{color:var(--gauge);font-weight:600}
+.chips{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface)}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;text-align:left}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip.blk{border-style:dashed}
+.chip.used{opacity:.45}
+.ask{display:flex;gap:8px;padding:0 18px 16px;background:var(--surface)}
+.ask input{flex:1;min-width:0;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.ask button{border:0;background:var(--ink);color:var(--surface);border-radius:10px;padding:0 16px;font-weight:600}
+
+/* lower sections */
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:860px){.cols{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.panel p{color:var(--muted);font-size:14px}
+.arch{overflow-x:auto}
+.arch svg{min-width:760px;width:100%;height:auto;display:block}
+.arch text{font-family:var(--body);fill:var(--ink)}
+.arch .m{fill:var(--muted);font-size:12px}
+.ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:860px){.ideas{grid-template-columns:1fr}}
+.idea{display:flex;flex-direction:column;gap:3px;padding:12px;border-radius:10px;background:var(--surface);border:1px solid var(--line)}
+.idea b{font-size:14px}.idea span{font-size:13px;color:var(--muted)}
+.idea em{font-style:normal;font-size:12px;color:var(--accent);font-weight:600}
+@media (prefers-reduced-motion:no-preference){.msg{animation:in .25s ease-out}@keyframes in{from{transform:translateY(4px);opacity:.4}to{transform:none;opacity:1}}}
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <span class="tag">Prototype · example figures, not live data</span>
+    <h1>Ask the Numbers</h1>
+    <p class="lede">One company assistant. Everyone asks in plain words, but each person holds a different key, so each person sees only their own part of the business. Pick a role below, then click the suggested questions to see what that person would get.</p>
+  </header>
+
+  <section style="display:flex;flex-direction:column;gap:10px" aria-label="How a day works">
+    <h2>How a day works</h2>
+    <div class="flow" id="flow"></div>
+    <p class="lede" id="flowtext" style="font-size:14px"></p>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:10px" aria-label="Choose a role">
+    <h2>Be someone</h2>
+    <div class="roles" id="roles"></div>
+  </section>
+
+  <section class="app" aria-label="The assistant">
+    <div class="bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <span class="name">Ask the Numbers</span>
+      <span class="who"><span class="keychip" id="barkey"></span><span id="barname"></span><span class="avatar" id="avatar"></span></span>
+    </div>
+    <div class="body">
+      <aside class="side">
+        <div class="keycard">
+          <span class="eyebrow">Your key</span>
+          <h3 id="keytitle"></h3>
+          <ul id="keylist"></ul>
+        </div>
+        <div class="brief">
+          <span class="eyebrow" id="briefhead">Morning brief</span>
+          <div class="tiles" id="tiles"></div>
+          <div class="todo" id="todo"></div>
+        </div>
+      </aside>
+      <div class="chat">
+        <div class="thread" id="thread" aria-live="polite"></div>
+        <div class="chips" id="chips"></div>
+        <form class="ask" id="askform"><input id="askbox" placeholder="Type any question… (in this prototype, use the suggestions above)" aria-label="Ask a question"><button type="submit">Ask</button></form>
+      </div>
+    </div>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:10px">
+    <h2>What happens behind each answer</h2>
+    <div class="panel arch">
+      <svg viewBox="0 0 980 190" role="img" aria-label="Question flows from person through sign-in, key check, certified question, database, then back as answer with receipt">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>
+        <g stroke="var(--line)" stroke-width="1.5" fill="var(--surface)">
+          <rect x="10" y="40" width="130" height="70" rx="10"/>
+          <rect x="175" y="40" width="140" height="70" rx="10"/>
+          <rect x="350" y="40" width="150" height="70" rx="10" stroke="var(--accent)" fill="var(--accent-soft)"/>
+          <rect x="535" y="40" width="160" height="70" rx="10"/>
+          <rect x="730" y="40" width="110" height="70" rx="10"/>
+          <rect x="350" y="135" width="345" height="44" rx="10" stroke="var(--gauge)" fill="var(--gauge-soft)"/>
+        </g>
+        <g stroke="var(--muted)" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+          <path d="M140 75H172"/><path d="M315 75H347"/><path d="M500 75H532"/><path d="M695 75H727"/>
+          <path d="M785 110V157H698"/><path d="M350 157H75V113"/>
+        </g>
+        <text x="75" y="70" text-anchor="middle" font-weight="600">Person asks</text><text x="75" y="90" text-anchor="middle" class="m">plain words</text>
+        <text x="245" y="70" text-anchor="middle" font-weight="600">Company sign-in</text><text x="245" y="90" text-anchor="middle" class="m">who are you?</text>
+        <text x="425" y="70" text-anchor="middle" font-weight="600">Key check</text><text x="425" y="90" text-anchor="middle" class="m">which rows you may see</text>
+        <text x="615" y="70" text-anchor="middle" font-weight="600">Certified question</text><text x="615" y="90" text-anchor="middle" class="m">same rules for everyone</text>
+        <text x="785" y="70" text-anchor="middle" font-weight="600">Database</text><text x="785" y="90" text-anchor="middle" class="m">read only</text>
+        <text x="522" y="162" text-anchor="middle" font-weight="600">Answer + receipt + audit log entry</text>
+        <text x="880" y="70" class="m">The filter runs</text><text x="880" y="86" class="m">on the server,</text><text x="880" y="102" class="m">before the AI</text><text x="880" y="118" class="m">sees anything.</text>
+      </svg>
+    </div>
+  </section>
+
+  <section style="display:flex;flex-direction:column;gap:10px">
+    <h2>The ideas, and where you saw them</h2>
+    <div class="ideas" id="ideas"></div>
+  </section>
+
+  <section class="cols">
+    <div class="panel"><h3>Ready to build</h3><p>Sales roles. The sales data, the golden rules and 377 of 417 dashboard numbers are already checked against the database.</p></div>
+    <div class="panel"><h3>Needs data checks first</h3><p>Finance budget, stock, complaints. The tables exist, but nobody has verified them yet. Answers say so until they are.</p></div>
+    <div class="panel"><h3>Needs a business decision</h3><p>A list of who belongs to which branch and sales group. And whether finance may see figures customer by customer.</p></div>
+  </section>
+</div>
+
+<script>
+const FLOW=[
+ ["Sign in","You open the assistant in Teams or the browser and sign in with your normal company account. No new password."],
+ ["Key read","The server looks up your key: your role and which branch, region, channel or customers belong to you."],
+ ["Morning brief","Before 9 am you get five numbers that matter to you and one thing to act on. You see it on the left of the window."],
+ ["Ask","You ask in plain words. Click a suggested question in the window to try it."],
+ ["Certified answer","The server answers with a checked, shared formula, filtered by your key. Everyone gets the same revenue rule."],
+ ["Receipt","Every answer has a receipt: rules used, how fresh the data is, and what your key hid. Open one under any answer."],
+ ["Why did it move","When a number rises or falls, one click splits the change into branch, channel, product and customer reasons."],
+ ["Owner view","You, as owner, also see the overnight watchdog, cross-department views and who asked what."]
+];
+const RECEIPT=(o)=>`<details class="receipt"><summary>Receipt · ${o.tool}</summary><dl class="rc">
+<dt>Rules used</dt><dd>${o.rules||"Golden sales rules: own-warehouse moves removed, ZCR3 notes removed, free goods count zero, sets count by pieces"}</dd>
+<dt>Data as of</dt><dd class="${o.warn?'warn':'fresh'}">${o.fresh||"Today 06:00, last SAP load"}</dd>
+<dt>Your key hid</dt><dd>${o.hid}</dd>
+<dt>Compared with</dt><dd>${o.cmp||"Same months last year (like for like)"}</dd>
+<dt>Checked?</dt><dd>${o.check||"Yes. This formula matches the database line by line."}</dd></dl></details>`;
+function wf(rows,unit){const deltas=rows.filter(r=>r[2]!=='total');const max=Math.max(...deltas.map(r=>Math.abs(r[1])));let out='<div class="wf">';
+ rows.forEach(([lab,v,kind])=>{if(kind==='total'){out+=`<div class="row"><b>${lab}</b><span class="track" style="border-left:1px dashed var(--line);margin-left:50%"></span><span class="n">${v}${unit}</span></div>`;return}
+ const w=Math.abs(v)/max*48;const left=v>=0?50:50-w;
+ out+=`<div class="row"><span>${lab}</span><span class="track"><span class="seg" style="left:${left}%;width:${w}%;background:${v>=0?'var(--good)':'var(--bad)'}"></span></span><span class="n ${v>=0?'up':'down'}">${v>0?'+':''}${v}${unit}</span></div>`});
+ return out+'</div>'}
+function rank(pos,total){let s='<div class="rank" aria-label="Rank '+pos+' of '+total+'">';for(let i=1;i<=total;i++)s+=`<i class="${i===pos?'me':''}"></i>`;return s+'</div>'}
+
+const ROLES={
+owner:{label:"Owner",sub:"Sees everything",name:"You",init:"OW",key:"key: all",title:"Whole company",
+ can:["Every department and every row","Cross-department views","Free questions, not only certified ones","Watchdog alerts and the audit log"],cannot:[],
+ tiles:[["Revenue so far this year","₹2,296 Cr","+8.4% vs same months","up"],["Pieces sold so far","2.32 Cr","+6.8%","up"],["Credit notes this month","₹14.2 Cr","+21%","down"],["Open complaints","1,840","+12%","down"]],
+ todo:"The watchdog found 3 issues overnight. One affects the board pack.",
+ qs:[
+ {q:"Show me anything unusual from last night",a:`<p class="lead">The watchdog ran 24 checks at 05:30. Three need you.</p>
+<table class="mini"><tr><th>What</th><th>Why it matters</th><th>Owner</th></tr>
+<tr><td>5 products moved category on 16 Nov</td><td>The dashboard's appliances total jumped 4.2 lakh pieces overnight</td><td>Product master team</td></tr>
+<tr><td>"Flipkart" spelled 3 ways</td><td>Our biggest customer looks 3 times smaller in the top-10 list</td><td>Customer master team</td></tr>
+<tr><td>Microwave target repeated across categories</td><td>The dashboard shows 1412% achievement</td><td>Sales planning</td></tr></table>`,
+ r:{tool:"watchdog_daily",hid:"Nothing. Owner key.",rules:"24 data-health checks, the same ones used to verify the dashboard",cmp:"Yesterday's snapshot"}},
+ {q:"Which products sell well but get more complaints?",a:`<p class="lead">Two products grew in sales but their complaints grew faster.</p>
+<table class="mini"><tr><th>Product</th><th class="n">Sales growth</th><th class="n">Complaint growth</th></tr>
+<tr><td>Induction cooktop, 2000 W</td><td class="n up">+18%</td><td class="n down">+64%</td></tr>
+<tr><td>Mixer grinder, 750 W</td><td class="n up">+9%</td><td class="n down">+41%</td></tr></table>
+<p>Only you can see this, because it joins sales with service data.</p>`,
+ r:{tool:"cross_sales_service",hid:"Nothing. Owner key.",warn:true,fresh:"Sales: today 06:00. Complaints: not verified yet",check:"Sales side yes. Complaint side not yet checked."}},
+ {q:"Who asked what this week?",a:`<p class="lead">142 questions from 23 people this week.</p>
+<table class="mini"><tr><th>Who</th><th>Asked</th><th>Result</th></tr>
+<tr><td>Head of Finance</td><td>Revenue if ZCR3 notes counted</td><td>Answered</td></tr>
+<tr><td>Branch manager, Chennai</td><td>Hyderabad branch sales</td><td class="down">Blocked by key</td></tr>
+<tr><td>Field rep, group 078</td><td>Customers who stopped buying</td><td>Answered</td></tr></table>`,
+ r:{tool:"audit_log",hid:"Nothing. Owner key.",rules:"Every question is logged with the person, time, tool and outcome",cmp:"Last 7 days"}}
+ ]},
+finance:{label:"Head of Finance",sub:"Money, discounts, budget",name:"Head of Finance",init:"FN",key:"key: finance",title:"Finance, all regions",
+ can:["Revenue, discounts, credit notes, tax","Budget against actual","All regions and channels"],cannot:["Customer contact details","Free questions outside certified tools"],
+ tiles:[["Revenue vs budget, Q3","96.1%","-3.9 pts","down"],["Discount as % of sales","7.8%","+0.6 pts","down"],["Credit notes, Nov","₹14.2 Cr","+21%","down"],["Returns, Nov","₹3.1 Cr","-4%","up"]],
+ todo:"Credit notes jumped 21% this month. Two branches explain most of it.",
+ qs:[
+ {q:"What would revenue be if ZCR3 credit notes were counted?",a:`<p class="lead">This year's revenue would be ₹10.6 Cr lower.</p>
+<p class="big">₹2,296 Cr → ₹2,285 Cr</p>
+<p>The dashboard removes ZCR3 credit notes. Nobody has written down why. If they are real refunds to customers, the dashboard overstates sales.</p>`,
+ r:{tool:"revenue_what_if",hid:"Customer names on the credit notes",rules:"Golden rules, but ZCR3 notes kept in",check:"Yes. Matches our earlier verification to the rupee."}},
+ {q:"Why did discount go up in October?",a:`<p class="lead">Discount rose 0.6 points. Festive e-commerce deals explain most of it.</p>${wf([["September",7.2,"total"],["E-commerce deals",0.5],["Modern trade",0.2],["Exports",-0.1],["October",7.8,"total"]],"%")}`,
+ r:{tool:"why_did_it_move",hid:"Customer names. Shown as channels instead.",cmp:"September 2026"}},
+ {q:"Show Flipkart's contact person and phone number",blocked:true,a:`<p class="lead">Your key does not include customer contact details.</p><p>You can see Flipkart's revenue, discounts and credit notes. For contact details, ask the owner to widen your key. This request is in the audit log.</p>`,
+ r:{tool:"key_check",hid:"Contact person and phone",rules:"Finance key: money yes, contact details no",cmp:"Not applicable",check:"Not applicable"}}
+ ]},
+sales:{label:"Head of Sales",sub:"All sales, all regions",name:"Head of Sales",init:"SH",key:"key: sales/all",title:"All sales",
+ can:["Quantity, revenue and targets","Every region, branch and channel","Customers and products"],cannot:["Costs and margins","Service complaints detail"],
+ tiles:[["Pieces vs target, YTD","88%","-12 pts to go","flat"],["Growth vs same months","+6.8%","on track","up"],["Best channel","E-commerce","+31%","up"],["Customers gone quiet","214","+38","down"]],
+ todo:"214 regular customers bought nothing in 60 days. 61 are in the South.",
+ qs:[
+ {q:"Compare this year so far with last year",a:`<p class="lead">Sales are up 6.8% on the same months last year.</p>
+<div class="msg bot note" style="max-width:100%"><p>Comparing seven months with all twelve of last year would show a false 36% fall. The dashboard's big tables make that mistake. I always compare like with like.</p></div>
+<table class="mini"><tr><th>Period</th><th class="n">Pieces</th></tr><tr><td>Apr–Nov 2026</td><td class="n">2.32 Cr</td></tr><tr><td>Apr–Nov 2025</td><td class="n">2.17 Cr</td></tr></table>`,
+ r:{tool:"sales_vs_last_year",hid:"Nothing in sales. Costs not in your key.",cmp:"Apr–Nov 2025. Fair comparison is enforced."}},
+ {q:"Why did the South fall last month?",a:`<p class="lead">The South fell by 1.4 lakh pieces. One distributor explains half.</p>${wf([["Oct 2025",9.8,"total"],["One distributor",-0.7],["Modern trade",-0.5],["E-commerce",0.3],["Other",-0.5],["Oct 2026",8.4,"total"]]," L")}`,
+ r:{tool:"why_did_it_move",hid:"Nothing in sales.",cmp:"October 2025"}},
+ {q:"Show me profit margin by product",blocked:true,a:`<p class="lead">Margins are not in your key.</p><p>Costs belong to finance. I can show you revenue and discount by product instead. This request is in the audit log.</p>`,
+ r:{tool:"key_check",hid:"Product costs and margins",rules:"Sales key: volumes and revenue yes, costs no",cmp:"Not applicable",check:"Not applicable"}}
+ ]},
+branch:{label:"Branch manager",sub:"One branch only",name:"Chennai branch",init:"BM",key:"key: branch/Chennai",title:"Chennai branch",
+ can:["Your branch's sales, targets and customers","Your rank among branches"],cannot:["Other branches' numbers","Company totals"],
+ tiles:[["Pieces vs target, Nov","74%","6 days left","flat"],["Growth vs Nov 2025","+11%","","up"],["Rank on growth","4th of 31","up 2","up"],["Customers gone quiet","9","","down"]],
+ todo:"You need 26,400 more pieces this month to hit target. Your top 3 customers usually order in the last week.",
+ qs:[
+ {q:"Where does my branch rank?",a:`<p class="lead">You are 4th of 31 branches on growth.</p>${rank(4,31)}<p>You can see your position, but not the other branches' numbers. Last month you were 6th.</p>`,
+ r:{tool:"rank_without_exposure",hid:"Every other branch's figures",cmp:"Growth vs same month last year, all 31 branches"}},
+ {q:"Which of my customers stopped buying?",a:`<p class="lead">9 customers bought every month last year but nothing in 60 days.</p>
+<table class="mini"><tr><th>Customer</th><th class="n">Usual monthly</th><th class="n">Last order</th></tr>
+<tr><td>Sri Murugan Stores</td><td class="n">₹4.2 L</td><td class="n">12 Sep</td></tr>
+<tr><td>Kitchen World, Adyar</td><td class="n">₹2.8 L</td><td class="n">20 Sep</td></tr>
+<tr><td>7 more…</td><td class="n"></td><td class="n"></td></tr></table>`,
+ r:{tool:"lost_customer_radar",hid:"Customers of other branches",cmp:"Each customer's own buying pattern last year"}},
+ {q:"Show me Hyderabad branch sales",blocked:true,a:`<p class="lead">Hyderabad is outside your key.</p><p>I can tell you that your growth is higher than Hyderabad's, without showing its numbers. This request is in the audit log.</p>`,
+ r:{tool:"key_check",hid:"Hyderabad branch",rules:"Branch key: Chennai only",cmp:"Not applicable",check:"Not applicable"}}
+ ]},
+rep:{label:"Field sales rep",sub:"Own customers only",name:"Rep, group 078",init:"FR",key:"key: group/078",title:"My 118 customers",
+ can:["Your own customers' orders","Your own target"],cannot:["Other reps' customers","Branch and company totals"],
+ tiles:[["My target, Nov","68%","","flat"],["Orders this week","23","+5","up"],["Gone quiet","4","","down"],["Top product","Pressure cooker 5L","",""]],
+ todo:"Visit Lakshmi Traders today. They usually reorder pressure cookers in the third week.",
+ qs:[
+ {q:"Who should I visit today?",a:`<p class="lead">Three customers, in this order.</p><table class="mini"><tr><th>Customer</th><th>Reason</th></tr>
+<tr><td>Lakshmi Traders</td><td>Due to reorder, 18 days since last order</td></tr><tr><td>Raja Home Needs</td><td>Has not bought for 64 days</td></tr><tr><td>Anna Steel Centre</td><td>Bought cookers but never non-stick pans</td></tr></table>`,
+ r:{tool:"visit_planner",hid:"Customers of other reps",cmp:"Each customer's own pattern"}},
+ {q:"What is total company revenue?",blocked:true,a:`<p class="lead">Company totals are outside your key.</p><p>Your customers bought ₹38.4 L this month, which is 68% of your target.</p>`,
+ r:{tool:"key_check",hid:"Company and branch totals",rules:"Rep key: own customers only",cmp:"Not applicable",check:"Not applicable"}}
+ ]},
+supply:{label:"Supply chain",sub:"Stock and transfers",name:"Supply chain head",init:"SC",key:"key: supply",title:"Stock and movement",
+ can:["Stock by warehouse","Factory to warehouse transfers","Procurement"],cannot:["Prices and revenue","Customer details"],
+ tiles:[["Pieces moved to warehouses, Nov","62 L","","flat"],["Days of stock","41","+6","down"],["Slow items","312","",""],["Late purchase orders","27","-4","up"]],
+ todo:"Pressure cooker 3L stock covers only 9 days in the South.",
+ qs:[
+ {q:"How much moved from factories to our own warehouses this month?",a:`<p class="lead">62 lakh pieces moved between our own buildings this month.</p><p>Sales reports remove these moves because no customer bought anything. For you, they are the main work.</p>`,
+ r:{tool:"internal_transfers",hid:"Prices",rules:"Only ZGST own-warehouse moves are counted, the opposite of the sales rule",warn:true,fresh:"Today 06:00. Stock tables not verified yet",check:"Transfer counts yes. Stock levels not yet checked."}},
+ {q:"Show revenue by customer",blocked:true,a:`<p class="lead">Revenue and customers are outside your key.</p><p>I can show pieces shipped by region instead.</p>`,
+ r:{tool:"key_check",hid:"Prices and customers",rules:"Supply key: pieces and stock, no money",cmp:"Not applicable",check:"Not applicable"}}
+ ]}
+};
+const IDEAS=[
+ ["Receipt on every answer","Rules used, data freshness and what your key hid.","Open any receipt in the window"],
+ ["Why did it move","Splits a change into its causes in one click.","Finance, Head of Sales"],
+ ["Rank without exposure","Your position, never your peers' numbers.","Branch manager"],
+ ["Morning brief","Five numbers and one action, every working day.","Left panel, every role"],
+ ["Watchdog","Daily data-health checks that reach you first.","Owner"],
+ ["Fair comparisons","Like-for-like is enforced, never 7 months vs 12.","Head of Sales"],
+ ["Cross-department views","Sales joined with service, owner only.","Owner"],
+ ["Lost-customer radar","Regular buyers who went quiet.","Branch manager, Field rep"],
+ ["Audit log","Every question and every block is recorded.","Owner"]
+];
+let cur="owner",step=0;
+const $=id=>document.getElementById(id);
+function renderFlow(){ $("flow").innerHTML=FLOW.map((f,i)=>`<button class="step ${i===step?'on':''}" data-i="${i}"><b>${String(i+1).padStart(2,"0")}</b><span>${f[0]}</span></button>`).join("");
+ $("flowtext").textContent=FLOW[step][1];
+ $("flow").querySelectorAll(".step").forEach(b=>b.onclick=()=>{step=+b.dataset.i;renderFlow()}); }
+function setStep(i){step=i;renderFlow()}
+function renderRoles(){ $("roles").innerHTML=Object.entries(ROLES).map(([k,r])=>`<button class="role ${k===cur?'on':''}" data-k="${k}"><h3>${r.label}</h3><small>${r.sub}</small></button>`).join("");
+ $("roles").querySelectorAll(".role").forEach(b=>b.onclick=()=>{cur=b.dataset.k;renderRoles();renderApp();setStep(1)}); }
+function renderApp(){const r=ROLES[cur];
+ $("barkey").textContent=r.key;$("barname").textContent=r.name;$("avatar").textContent=r.init;
+ $("keytitle").textContent=r.title;
+ $("keylist").innerHTML=r.can.map(c=>`<li class="yes">${c}</li>`).join("")+r.cannot.map(c=>`<li class="no">${c}</li>`).join("");
+ $("tiles").innerHTML=r.tiles.map(t=>`<div class="tile"><span class="k">${t[0]}</span><span class="v">${t[1]}</span>${t[2]?`<span class="d ${t[3]}">${t[2]}</span>`:""}</div>`).join("");
+ $("todo").innerHTML=`<b>Do this today</b><span>${r.todo}</span>`;
+ $("thread").innerHTML=`<div class="msg bot"><p class="lead">Good morning, ${r.name}.</p><p>Your brief is on the left. Ask me anything inside your key, or pick a suggestion below.</p></div>`;
+ $("chips").innerHTML=r.qs.map((q,i)=>`<button class="chip ${q.blocked?'blk':''}" data-i="${i}">${q.blocked?'Try a blocked one: ':''}${q.q}</button>`).join("");
+ $("chips").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{ask(+b.dataset.i);b.classList.add("used")}); }
+function ask(i){const q=ROLES[cur].qs[i],t=$("thread");
+ t.insertAdjacentHTML("beforeend",`<div class="msg me">${q.q}</div>`);
+ t.insertAdjacentHTML("beforeend",`<div class="msg bot ${q.blocked?'blocked':''}">${q.a}${RECEIPT(q.r)}</div>`);
+ t.scrollTop=t.scrollHeight; setStep(q.r.tool==="why_did_it_move"?6:(cur==="owner"?7:5)); }
+$("askform").addEventListener("submit",e=>{e.preventDefault();const v=$("askbox").value.trim();if(!v)return;const t=$("thread");
+ t.insertAdjacentHTML("beforeend",`<div class="msg me"></div>`);t.lastElementChild.textContent=v;
+ t.insertAdjacentHTML("beforeend",`<div class="msg bot note"><p>In the real assistant this would be answered. This prototype only has the suggested questions.</p></div>`);
+ $("askbox").value="";t.scrollTop=t.scrollHeight;setStep(3)});
+$("ideas").innerHTML=IDEAS.map(x=>`<div class="idea"><b>${x[0]}</b><span>${x[1]}</span><em>See it: ${x[2]}</em></div>`).join("");
+renderFlow();renderRoles();renderApp();
+</script>
