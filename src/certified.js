@@ -4,7 +4,7 @@ import { audited } from "./audit.js";
 import { resolveBranches } from "./keys.js";
 import {
   fromFor, cachedQuery, KEPT, LINE, DIMS, BRANCH_UNIVERSE, IN_WINDOWS, IS_CY,
-  windows, scopeFilter, receipt, round, growth, crore, dataAsOf,
+  windows, scopeFilter, keyNeedsCustomer, receipt, round, growth, crore, dataAsOf,
 } from "./golden.js";
 
 const period = z.enum(["MTD", "QTD", "YTD"]).default("YTD")
@@ -38,7 +38,7 @@ export function registerCertified(server, key) {
              SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE.quantity} END) AS q_py,
              SUM(CASE WHEN ${IS_CY} THEN ${LINE.revenue} ELSE 0 END) AS r_cy,
              SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE.revenue} END) AS r_py
-      ${fromFor(!!f.channel)} WHERE ${IN_WINDOWS} AND ${KEPT}${scope}`, { params });
+      ${fromFor(!!f.channel || keyNeedsCustomer(key))} WHERE ${IN_WINDOWS} AND ${KEPT}${scope}`, { params });
     const x = r.rows[0];
     return {
       answer: {
@@ -69,7 +69,7 @@ export function registerCertified(server, key) {
       SELECT TOP (${top + 1}) GROUPING(${dim}) AS is_total, ${name} AS name,
              SUM(CASE WHEN ${IS_CY} THEN ${LINE[measure]} ELSE 0 END) AS cy,
              SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE[measure]} END) AS py
-      ${fromFor(by === "channel" || by === "customer" || !!f.channel)} WHERE ${IN_WINDOWS} AND ${KEPT}${dom}${scope}
+      ${fromFor(by === "channel" || by === "customer" || !!f.channel || keyNeedsCustomer(key))} WHERE ${IN_WINDOWS} AND ${KEPT}${dom}${scope}
       GROUP BY GROUPING SETS ((${dim}), ())
       ORDER BY GROUPING(${dim}) DESC,
                ABS(SUM(CASE WHEN ${IS_CY} THEN ${LINE[measure]} ELSE 0 END) - SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE[measure]} END)) DESC`,
@@ -98,13 +98,15 @@ export function registerCertified(server, key) {
   }, async ({ period, measure, as_of }) => {
     const w = await windows(period, as_of);
     const dom = measure === "revenue" ? " AND s.SalesOrg = 'DOM'" : "";
+    const rparams = { ...w.params };
+    const slice = key.role === "scoped" ? scopeFilter(key, {}, rparams) : ""; // a scoped key ranks branches on its own slice only
     // The server looks at every branch to work out the rank; only the caller's own row leaves this function.
     const r = await cachedQuery(`
       SELECT b.[Branch Name] AS branch, MAX(b.Region) AS region,
              SUM(CASE WHEN ${IS_CY} THEN ${LINE[measure]} ELSE 0 END) AS cy,
              SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE[measure]} END) AS py
-      ${fromFor(false)} WHERE ${IN_WINDOWS} AND ${KEPT}${dom} AND ${BRANCH_UNIVERSE}
-      GROUP BY b.[Branch Name]`, { params: w.params });
+      ${fromFor(keyNeedsCustomer(key))} WHERE ${IN_WINDOWS} AND ${KEPT}${dom} AND ${BRANCH_UNIVERSE}${slice}
+      GROUP BY b.[Branch Name]`, { params: rparams });
     const ranked = r.rows.filter((x) => Number(x.py) > 0)
       .map((x) => ({ branch: x.branch, region: x.region, this_period: round(x.cy), last_year: round(x.py), growth_pct: growth(x.cy, x.py) }))
       .sort((a, b) => b.growth_pct - a.growth_pct)
@@ -142,7 +144,7 @@ export function registerCertified(server, key) {
       SELECT TOP (${n}) ${dim} AS code, ${name} AS name,
              SUM(CASE WHEN ${IS_CY} THEN ${LINE[measure]} ELSE 0 END) AS cy,
              SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE[measure]} END) AS py
-      ${fromFor(kind === "customers" || !!f.channel)} WHERE ${IN_WINDOWS} AND ${KEPT}${dom}${scope}
+      ${fromFor(kind === "customers" || !!f.channel || keyNeedsCustomer(key))} WHERE ${IN_WINDOWS} AND ${KEPT}${dom}${scope}
       GROUP BY ${dim} ORDER BY cy DESC`, { params });
     return {
       answer: r.rows.map((x, i) => ({

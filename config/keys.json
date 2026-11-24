@@ -16,5 +16,36 @@
     "label": "Head of Finance",
     "role": "department",
     "note": "Sees all regions, branches and channels through the certified questions. No free SQL, watchdog or audit log."
+  },
+  "sales-head": {
+    "label": "Head of Sales",
+    "role": "department",
+    "note": "Sees all sales across regions, branches and channels through the certified questions."
+  },
+  "region-south": {
+    "label": "South region head",
+    "role": "scoped",
+    "regions": [
+      "South"
+    ],
+    "note": "Sees only branches in the South region."
+  },
+  "channel-ecommerce": {
+    "label": "E-commerce channel head",
+    "role": "scoped",
+    "channels": [
+      "E-Comm B2B",
+      "E-Comm B2C",
+      "Q COM B2B"
+    ],
+    "note": "Sees only e-commerce and quick-commerce customers, across all regions."
+  },
+  "segment-appliances": {
+    "label": "Appliances business head",
+    "role": "scoped",
+    "segments": [
+      "APPLIANCES"
+    ],
+    "note": "Sees only Appliances products, across all regions and channels."
   }
 }

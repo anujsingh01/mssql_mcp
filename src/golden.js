@@ -113,6 +113,21 @@ export function scopeFilter(key, filters = {}, params) {
     }
     parts.push(`s.BranchCode IN (${key.branchCodes.map((c, i) => { params[`kb${i}`] = c; return `@kb${i}`; }).join(",")})`);
   } else {
+    if (key.role === "scoped") {
+      const list = (field, col, label) => {
+        const vals = key[field] || [];
+        if (!vals.length) return;
+        parts.push(`${col} IN (${vals.map((v, i) => { params[`k${field}${i}`] = v; return `@k${field}${i}`; }).join(",")})`);
+        const asked = { regions: region, channels: channel }[field];
+        if (asked && !vals.map((v) => v.toLowerCase()).includes(asked.toLowerCase())) {
+          throw new Blocked(`Your key covers ${label} ${vals.join(", ")} only. ${asked} is outside it.`,
+            "Ask about your own area, or ask branch_rank to compare branches within it.");
+        }
+      };
+      list("regions", "b.Region", "the region");
+      list("channels", CHANNEL, "the channels");
+      list("segments", "p.Business_Segment", "the product segment");
+    }
     if (branch) { params.f_branch = branch; parts.push("b.[Branch Name] = @f_branch"); }
     if (region) { params.f_region = region; parts.push("b.Region = @f_region"); }
   }
@@ -123,8 +138,16 @@ export function scopeFilter(key, filters = {}, params) {
 export function hiddenBy(key) {
   if (key.role === "owner") return "Nothing. Owner key.";
   if (key.role === "department") return "No sales rows. Free SQL, the watchdog and the audit log are owner-only.";
+  if (key.role === "scoped") {
+    const parts = [["regions", "regions"], ["channels", "channels"], ["segments", "product segments"]]
+      .filter(([f]) => (key[f] || []).length).map(([f, l]) => `${l} other than ${key[f].join(", ")}`);
+    return `All ${parts.join("; ")}`;
+  }
   return `Every branch except ${key.branches.join(", ")}`;
 }
+
+/** True when this key's own filter needs the (slow) customer join. */
+export const keyNeedsCustomer = (key) => key.role === "scoped" && (key.channels || []).length > 0;
 
 export function receipt(key, tool, w, extra = {}) {
   return {

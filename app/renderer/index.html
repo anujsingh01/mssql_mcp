@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Vaani</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/chart.umd.js"></script>
+<script src="renderer.js" defer></script>
+</head>
+<body>
+<div class="drag"></div>
+
+<section id="signin" class="signin">
+  <div class="signcard">
+    <img src="../build/vaani.png" alt="" class="logo">
+    <h1>Vaani</h1>
+    <p class="muted">Talk to the numbers.</p>
+    <div class="who" id="people"></div>
+    <p class="fine">Demo sign-in. In the real app this is your Microsoft work login, and the company server decides what you can see.</p>
+  </div>
+</section>
+
+<main id="main" hidden>
+  <header class="top">
+    <span class="brand"><img src="../build/vaani.png" alt="">Vaani</span>
+    <span class="chip" id="personchip"></span>
+    <span class="sp"></span>
+    <button class="ghost" id="homebtn">Home</button>
+    <label class="ghost select">Language <select id="langsel" aria-label="Language you speak"></select></label>
+    <button class="ghost" id="meetbtn" aria-pressed="false">Meeting mode</button>
+    <button class="ghost" id="speakbtn" aria-pressed="true">Spoken answers: on</button>
+    <label class="ghost check"><input type="checkbox" id="autobrief" checked> Brief me at sign-in</label>
+    <button class="ghost" id="switchbtn">Switch person</button>
+  </header>
+
+  <div class="grid">
+    <section class="voice" aria-label="Talk">
+      <button class="mic" id="mic" data-state="idle" aria-label="Start talking">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <div class="vstack">
+        <div class="state" id="state">Hold Space and speak</div>
+        <p class="hint">Or tap the microphone, ask out loud, and tap again when you finish.</p>
+        <div class="transcript" id="transcript" aria-live="polite"><span class="partial">Your words appear here.</span></div>
+      </div>
+      <ol class="steps" id="steps" hidden>
+        <li data-k="hear">Heard you</li><li data-k="think">Understanding the question</li><li data-k="fetch">Fetching certified numbers</li><li data-k="draw">Drawing the answer</li><li data-k="speak">Speaking</li>
+      </ol>
+      <button class="brief" id="briefbtn">Play my morning brief</button>
+      <div class="try" id="try"><span class="eyebrow">Try saying</span></div>
+      <div class="history" id="historybox" hidden><span class="eyebrow">Earlier today</span></div>
+    </section>
+
+    <section class="board" id="board" aria-live="polite"></section>
+
+    <aside class="notes" id="notes" hidden aria-label="Meeting notes">
+      <div class="noteshead"><span class="eyebrow">Meeting notes</span><button class="ghost" id="copynotes">Copy notes</button></div>
+      <ol id="noteslist"></ol>
+    </aside>
+  </div>
+  <div class="toast" id="toast" hidden role="status"></div>
+</main>
+</body>
+</html>

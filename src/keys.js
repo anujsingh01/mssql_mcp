@@ -12,8 +12,9 @@ export function loadKey(id = process.env.MSSQL_KEY) {
   if (!id) throw new Error("MSSQL_KEY is not set. Every server must run with a key (see config/keys.json).");
   const k = KEYS[id];
   if (!k) throw new Error(`Unknown key "${id}". Known keys: ${Object.keys(KEYS).join(", ")}`);
-  if (!["owner", "branch", "department"].includes(k.role)) throw new Error(`Key "${id}" has an unsupported role "${k.role}".`);
+  if (!["owner", "branch", "department", "scoped"].includes(k.role)) throw new Error(`Key "${id}" has an unsupported role "${k.role}".`);
   if (k.role === "branch" && !(k.branches || []).length) throw new Error(`Key "${id}" lists no branches.`);
+  if (k.role === "scoped" && !["regions", "channels", "segments"].some((f) => (k[f] || []).length)) throw new Error(`Key "${id}" limits nothing.`);
   return { id, ...k, branchCodes: null };
 }
 
