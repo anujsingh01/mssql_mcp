@@ -121,7 +121,9 @@ export function scopeFilter(key, filters = {}, params) {
 }
 
 export function hiddenBy(key) {
-  return key.role === "owner" ? "Nothing. Owner key." : `Every branch except ${key.branches.join(", ")}`;
+  if (key.role === "owner") return "Nothing. Owner key.";
+  if (key.role === "department") return "No sales rows. Free SQL, the watchdog and the audit log are owner-only.";
+  return `Every branch except ${key.branches.join(", ")}`;
 }
 
 export function receipt(key, tool, w, extra = {}) {

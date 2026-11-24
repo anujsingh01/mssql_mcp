@@ -1,0 +1,483 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Finance Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+/* Layout: voice column on the left (mic, transcript, history), the answer board on the right. Stacks on phones. */
+:root{
+  --bg:#f1f3f5; --surface:#fcfcfb; --sunk:#e6eaee; --line:#d3dae1;
+  --ink:#0f1a26; --muted:#56606b; --accent:#1f5f8b; --accent-soft:#dbe9f3;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
+  --good:#1d7a45; --bad:#b4342b; --warn:#9a6a08; --warn-soft:#f6ebd3;
+  --display:"Bricolage Grotesque","Avenir Next",system-ui,sans-serif;
+  --body:"Instrument Sans","Helvetica Neue",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e141a; --surface:#1a1a19; --sunk:#222b34; --line:#33404d;
+  --ink:#eaf0f5; --muted:#9aa8b6; --accent:#72b4e2; --accent-soft:#1b3346;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+  --good:#5fcf8d; --bad:#f08279; --warn:#e5b04c; --warn-soft:#3a2d17; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e141a; --surface:#1a1a19; --sunk:#222b34; --line:#33404d;
+  --ink:#eaf0f5; --muted:#9aa8b6; --accent:#72b4e2; --accent-soft:#1b3346;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+  --good:#5fcf8d; --bad:#f08279; --warn:#e5b04c; --warn-soft:#3a2d17; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top h1{font-size:26px}
+.chip{font-family:var(--mono);font-size:12px;padding:3px 8px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+.pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--sunk);color:var(--muted)}
+.pill.live{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--good)}
+.pill.demo{background:var(--warn-soft);color:var(--warn)}
+.top .sp{flex:1}
+.iconbtn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 10px;font-size:13px}
+.grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:880px){.grid{grid-template-columns:1fr}}
+.voice{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;position:sticky;top:max(16px,env(safe-area-inset-top,0px))}
+@media (max-width:880px){.voice{position:static}}
+.mic{width:132px;height:132px;border-radius:50%;border:0;background:var(--ink);color:var(--surface);display:grid;place-items:center;position:relative;transition:transform .15s}
+.mic:hover{transform:scale(1.03)}
+.mic svg{width:46px;height:46px}
+.mic[data-state="listening"]{background:var(--bad)}
+.mic[data-state="working"]{background:var(--accent)}
+.mic::after{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid var(--bad);opacity:0}
+@media (prefers-reduced-motion:no-preference){.mic[data-state="listening"]::after{animation:pulse 1.4s ease-out infinite}
+  @keyframes pulse{from{transform:scale(.9);opacity:.8}to{transform:scale(1.25);opacity:0}}}
+.state{font-family:var(--display);font-size:19px;font-weight:600;min-height:28px}
+.hint{font-size:13px;color:var(--muted);max-width:30ch}
+.transcript{width:100%;min-height:58px;background:var(--sunk);border-radius:10px;padding:10px 12px;text-align:left;font-size:15px}
+.transcript .partial{color:var(--muted)}
+.typed{display:flex;gap:8px;width:100%}
+.typed input{flex:1;min-width:0;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.typed button{border:0;background:var(--ink);color:var(--surface);border-radius:10px;padding:0 14px;font-weight:600}
+.steps{width:100%;list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px;text-align:left}
+.steps li{display:flex;gap:8px;align-items:center;color:var(--muted)}
+.steps li.on{color:var(--ink);font-weight:600}
+.steps li.done::before{content:"✓";color:var(--good)}
+.steps li.on::before{content:"●";color:var(--accent)}
+.steps li:not(.on):not(.done)::before{content:"○"}
+.try{width:100%;text-align:left;display:flex;flex-direction:column;gap:6px}
+.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.try button{border:0;background:none;text-align:left;padding:4px 0;color:var(--accent);font-size:14px}
+.try button::before{content:"“"}.try button::after{content:"”"}
+.history{width:100%;text-align:left;display:flex;flex-direction:column;gap:4px}
+.history button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px;text-align:left;font-size:13px}
+.board{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.q{font-size:13px;color:var(--muted)}
+.headline{font-family:var(--display);font-size:clamp(22px,2.6vw,30px);font-weight:700;line-height:1.2}
+.say{color:var(--muted);max-width:70ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.tile{background:var(--sunk);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile .k{font-size:12px;color:var(--muted)}
+.tile .v{font-family:var(--display);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tile .d{font-size:13px;font-weight:600}
+.good{color:var(--good)}.bad{color:var(--bad)}.neutral{color:var(--muted)}
+.chartbox{position:relative;height:340px;max-width:100%}
+.charttitle{font-weight:600}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:6px 8px;border-bottom:1px solid var(--line)}
+td.n,th.n{text-align:right}
+details.receipt{border:1px solid var(--line);border-radius:10px;font-size:13px}
+details.receipt summary{cursor:pointer;padding:8px 12px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.rc{display:grid;grid-template-columns:130px minmax(0,1fr);gap:4px 12px;padding:4px 12px 12px}
+.rc dt{color:var(--muted)}.rc dd{margin:0}
+.follow{display:flex;gap:8px;flex-wrap:wrap}
+.follow button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px}
+.banner{background:var(--warn-soft);color:var(--ink);border-radius:12px;padding:12px 14px;font-size:14px}
+.banner b{color:var(--warn)}
+.empty{color:var(--muted)}
+.empty .headline{color:var(--ink)}
+.err{color:var(--bad);font-weight:600}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>Finance Desk</h1>
+    <span class="chip">key: finance · all regions</span>
+    <span class="pill" id="datapill">Checking data…</span>
+    <span class="sp"></span>
+    <button class="iconbtn" id="voicebtn" aria-pressed="true">Spoken answers: on</button>
+  </header>
+  <div class="banner" id="banner" hidden></div>
+
+  <div class="grid">
+    <section class="voice" aria-label="Talk">
+      <button class="mic" id="mic" data-state="idle" aria-label="Start talking">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <div class="state" id="state">Tap and speak</div>
+      <p class="hint" id="hint">Tap once, ask your question out loud, tap again when you finish.</p>
+      <div class="transcript" id="transcript" aria-live="polite"><span class="partial">Your words appear here.</span></div>
+      <form class="typed" id="typed" hidden><input id="typedbox" aria-label="Type a question" placeholder="Voice is not available here. Type instead."><button type="submit">Ask</button></form>
+      <ol class="steps" id="steps" hidden>
+        <li data-k="hear">Heard you</li><li data-k="think">Understanding the question</li><li data-k="fetch">Fetching certified numbers</li><li data-k="draw">Drawing the answer</li><li data-k="speak">Speaking</li>
+      </ol>
+      <div class="try">
+        <span class="eyebrow">Try saying</span>
+        <button data-q="How is revenue doing this year compared with last year?">How is revenue doing this year compared with last year?</button>
+        <button data-q="Why did revenue move this quarter? Break it down by channel.">Why did revenue move this quarter? Break it down by channel.</button>
+        <button data-q="Which branches are growing fastest in revenue this year?">Which branches are growing fastest in revenue this year?</button>
+        <button data-q="Show me our top ten customers by revenue this month.">Show me our top ten customers by revenue this month.</button>
+      </div>
+      <div class="history" id="historybox" hidden><span class="eyebrow">Earlier today</span></div>
+    </section>
+
+    <section class="board" id="board" aria-live="polite">
+      <div class="card empty">
+        <span class="eyebrow">Your screen</span>
+        <div class="headline">Ask about revenue, growth, branches, channels, products or customers.</div>
+        <p class="say">The answer is drawn here while you listen: headline numbers, a chart picked for the question, a table and a receipt that shows where the numbers came from.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const SERVER = "host:prestige-finance";
+const TOOL_NAMES = ["sales_summary","why_did_it_move","branch_rank","top_list","lost_customers"];
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
+
+let dictation = null, tts = null, sample = null, mcp = null;
+let mode = "checking";      // "live" | "demo" | "checking"
+let speakOn = true, busy = false, controller = null, buffer = "", chart = null;
+const turns = [];           // conversation the page keeps: [{role, content}]
+const answers = [];         // rendered answers for the history list
+let receipts = [];          // receipts collected from the server during one answer
+
+// ---------- the instruction Claude reads every time ----------
+const RULES = `You are the voice analyst on the Finance Desk of TTK Prestige, a kitchen appliance company. The Head of Finance speaks; their words reach you as text and may contain small transcription slips.
+Use the tools to get numbers. Never invent or estimate a figure: every number you show must come from a tool result in this conversation. Revenue means domestic revenue in rupees. Pieces means units sold. The tools always compare a period with the same dates last year; keep it that way.
+Write money in crore with 2 decimals (for example "₹182.19 Cr") or lakh for small values; write pieces in lakh or crore Indian style. Percentages to 1 decimal.
+Choose the visual that fits the question:
+- one or two headline numbers: tiles only, chart null
+- this period against last year for a few items: "bar" with two series named "This period" and "Last year"
+- what caused a change: "waterfall" (base = last year's total, steps = the biggest causes, plus one step called "Everything else" if non-zero; end = this period's total)
+- a ranking: "hbar" with one series
+- shares of a total (up to 6 slices): "doughnut"
+If a tool result says "blocked", explain politely in "say" and suggest the alternative it gives. If the question cannot be answered with these tools, say what you can answer instead.
+If a tool result has "example": true, the numbers are example data: say so in the headline.
+Reply with ONLY one JSON object, no other text:
+{"headline": "one short sentence with the key number",
+ "say": "one or two short sentences to read aloud; write 'crore', 'lakh' and 'percent' as words, no symbols",
+ "tiles": [{"label": "...", "value": "...", "change": "+12.3% vs last year", "tone": "good|bad|neutral"}],
+ "chart": null or {"type": "bar|hbar|doughnut|waterfall", "title": "...", "unit": "₹ Cr|pieces|%", "labels": ["..."], "series": [{"name": "...", "values": [numbers]}], "base": {"label": "...", "value": number}, "end_label": "..."},
+ "table": null or {"columns": ["..."], "rows": [["...", "..."]]},
+ "followups": ["a short next question", "another"]}
+Use at most 4 tiles, 12 chart items and 12 table rows. Chart values are plain numbers already in the chart's unit (for "₹ Cr" give crore values). "base" and "end_label" are for waterfall only.`;
+
+// ---------- tools Claude may call: each one asks the finance key on the local server ----------
+const P = { type: "string", enum: ["MTD","QTD","YTD"], description: "MTD this month so far, QTD this quarter so far, YTD this financial year so far (from 1 April)" };
+const M = { type: "string", enum: ["quantity","revenue"], description: "quantity = pieces sold; revenue = domestic revenue in rupees" };
+const F = { branch: { type: "string", description: "Branch name, e.g. Chennai" }, region: { type: "string", description: "South, East, North or West" }, channel: { type: "string", description: "Customer channel, e.g. ARD, E-Commerce" } };
+const TOOLS = [
+  { name: "sales_summary", description: "Pieces and domestic revenue for this month, quarter or year so far against the same dates last year. Optional branch, region or channel filter.",
+    inputSchema: { type: "object", properties: { period: P, ...F } } },
+  { name: "why_did_it_move", description: "Splits the change against the same dates last year into its biggest causes, by channel, category, segment, region, branch, product or customer. Returns total, biggest_causes and everything_else.",
+    inputSchema: { type: "object", properties: { period: P, measure: M, by: { type: "string", enum: ["channel","category","segment","region","branch","product","customer"] }, top: { type: "integer", minimum: 3, maximum: 12 }, ...F } } },
+  { name: "branch_rank", description: "All branches ranked by growth against the same dates last year, with this period and last year's figure.",
+    inputSchema: { type: "object", properties: { period: P, measure: M } } },
+  { name: "top_list", description: "Top products or customers for the period with last year's figure for the same dates.",
+    inputSchema: { type: "object", properties: { period: P, measure: M, kind: { type: "string", enum: ["products","customers"] }, n: { type: "integer", minimum: 1, maximum: 20 }, ...F } } },
+  { name: "lost_customers", description: "Domestic customers who bought regularly last year but nothing in the last N days, sorted by usual monthly revenue.",
+    inputSchema: { type: "object", properties: { quiet_days: { type: "integer", minimum: 30, maximum: 180 }, n: { type: "integer", minimum: 1, maximum: 25 }, ...F } } },
+].map((t) => ({ ...t, execute: (input, ctx) => runTool(t.name, input, ctx) }));
+
+const LABELS = { sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet" };
+
+async function runTool(name, input, ctx) {
+  const clean = {};
+  for (const [k, v] of Object.entries(input || {})) if (v !== null && v !== undefined && v !== "") clean[k] = v;
+  step("fetch", `Fetching ${LABELS[name]}…`);
+  if (mode === "live") {
+    try {
+      const r = await mcp.callTool(SERVER, name, clean, { signal: ctx.signal });
+      const payload = r.payload;
+      if (payload && payload.receipt) receipts.push({ tool: name, ...payload.receipt });
+      if (payload && payload.receipt) delete payload.receipt.rules; // keep what Claude reads small
+      return payload;
+    } catch (e) {
+      if (["server_not_connected","not_granted","capability_disabled","capability_removed","not_in_manifest"].includes(e.code)) {
+        setMode("demo", noLiveText(e.code));
+      } else if (e.code === "cancelled") {
+        throw new Error("The person cancelled the call before it ran.");
+      } else {
+        throw new Error(`The finance data server did not answer (${e.code}). ${e.message || ""}`);
+      }
+    }
+  }
+  const d = demoData(name, clean);
+  receipts.push(d.receipt);
+  return d;
+}
+
+function noLiveText(code) {
+  if (code === "not_in_manifest" || code === "not_granted") return "Live data was not allowed for this page. Showing example data.";
+  return "The finance data server is not reachable from this screen. Open this page in the Claude desktop app, with the VPN on, to see live numbers. Showing example data.";
+}
+
+// ---------- example data, used only when the live server cannot be reached ----------
+function seeded(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0) / 4294967296); }
+const DEMO_DIMS = {
+  channel: ["ARD","E-Commerce","Modern Trade","Q COM B2B","OLFS RC","Institution","Exports","ASC"],
+  category: ["Pressure Cookers","Cookware","Appliances","Gas Stoves","Spares","Kitchen Tools"],
+  segment: ["Traditional","Appliances","Spares"], region: ["South","North","West","East"],
+  branch: ["Bangalore","Haryana","Hyderabad","Ernakulam","Trichy","Mumbai","Chennai","Calcutta","Pune","Vijayawada","Ahmedabad","Delhi"],
+  product: ["Pressure cooker 5L","Induction cooktop 2000W","Mixer grinder 750W","Non-stick tawa 28cm","Gas stove 3 burner","Kettle 1.5L"],
+  customer: ["Example Retail A","Example Online B","Example Distributor C","Example Mart D","Example Traders E","Example Stores F"],
+};
+function demoData(name, a) {
+  const rnd = seeded(name + JSON.stringify(a));
+  const period = a.period || "YTD", rev = a.measure !== "quantity";
+  const scale = (period === "MTD" ? 150 : period === "QTD" ? 600 : 2300) * (rev ? 1e7 : 1e4);
+  const receipt = { tool: name, example: true, data_as_of: "example", this_period: period + " (example)", compared_with: "same dates last year (example)", your_key_hid: "Example data. Not from the database." };
+  const pair = (base) => { const py = base * (0.75 + rnd() * 0.4); return [Math.round(base), Math.round(py)]; };
+  if (name === "sales_summary") {
+    const [rc, rp] = pair(scale), [qc, qp] = pair(scale / 900);
+    const g = (c, p) => +(((c - p) / p) * 100).toFixed(1);
+    return { example: true, answer: { pieces: { this_period: qc, same_dates_last_year: qp, growth_pct: g(qc, qp) }, domestic_revenue: { this_period: { rupees: rc, crore: +(rc / 1e7).toFixed(2) }, same_dates_last_year: { rupees: rp, crore: +(rp / 1e7).toFixed(2) }, growth_pct: g(rc, rp) } }, receipt };
+  }
+  if (name === "why_did_it_move" || name === "top_list" || name === "branch_rank") {
+    const dim = name === "branch_rank" ? "branch" : name === "top_list" ? (a.kind === "customers" ? "customer" : "product") : (a.by || "channel");
+    const items = DEMO_DIMS[dim].map((k) => { const [c, p] = pair(scale * (0.05 + rnd() * 0.3)); return { [dim]: k, this_period: c, last_year: p, change: c - p, growth_pct: +(((c - p) / p) * 100).toFixed(1) }; });
+    if (name === "branch_rank") return { example: true, answer: { ranking: items.sort((x, y) => y.growth_pct - x.growth_pct).map((x, i) => ({ rank: i + 1, ...x })) }, receipt };
+    if (name === "top_list") return { example: true, answer: items.sort((x, y) => y.this_period - x.this_period).map((x, i) => ({ rank: i + 1, name: x[dim], ...x })), receipt };
+    const cy = items.reduce((t, x) => t + x.this_period, 0), py = items.reduce((t, x) => t + x.last_year, 0);
+    return { example: true, answer: { measure: rev ? "domestic revenue (rupees)" : "pieces", total: { this_period: cy, last_year: py, change: cy - py }, biggest_causes: items.sort((x, y) => Math.abs(y.change) - Math.abs(x.change)), everything_else: 0 }, receipt };
+  }
+  return { example: true, answer: DEMO_DIMS.customer.slice(0, 4).map((c, i) => ({ customer: c, usual_monthly_revenue: { crore: +(rnd() * 0.3).toFixed(2) }, last_purchase: "example" })), receipt };
+}
+
+// ---------- the conversation ----------
+async function ask(question) {
+  question = question.trim();
+  if (!question) return;
+  if (!sample) { showError("Claude is not available on this screen, so questions cannot be answered here."); return; }
+  if (busy && controller) controller.abort();
+  busy = true; receipts = [];
+  controller = new AbortController();
+  setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
+  turns.push({ role: "user", content: question });
+  while (turns.length > 8) turns.shift();
+  try {
+    const spec = await sample.json([{ role: "user", content: RULES }, ...turns], { tools: TOOLS, signal: controller.signal, modelTier: "default", effort: "low" });
+    step("draw", "Drawing…");
+    turns.push({ role: "assistant", content: JSON.stringify({ headline: spec.headline, say: spec.say }) });
+    const entry = { question, spec, receipts: receipts.slice(), mode };
+    answers.unshift(entry); render(entry); addHistory(entry);
+    if (speakOn && tts && spec.say) { step("speak", "Speaking…"); try { await tts.speak(String(spec.say).slice(0, 1900)); } catch {} }
+    finishSteps(); setState("Tap and speak");
+  } catch (e) {
+    turns.pop();
+    if (e.code === "cancelled") { setState("Stopped"); }
+    else showError(sampleErrorText(e));
+  } finally {
+    busy = false; setMic("idle");
+  }
+}
+
+function sampleErrorText(e) {
+  switch (e.code) {
+    case "not_granted": case "sampling_disabled": return "This screen was not allowed to use Claude, so it cannot answer. You can allow it from the page's Permissions menu.";
+    case "rate_limited": return "Too many questions in a short time. Wait a minute and ask again.";
+    case "invalid_json": return "The answer came back in the wrong shape. Ask again, perhaps more simply.";
+    case "tools_unavailable": return "This screen cannot fetch numbers here. Open it in the Claude desktop app.";
+    case "session_expired": return "Your Claude sign-in expired. Sign in again and reload.";
+    default: return "Something went wrong while answering. Ask again in a moment.";
+  }
+}
+
+// ---------- drawing the answer ----------
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function render(entry) {
+  const { question, spec } = entry;
+  const board = $("board"); board.replaceChildren();
+  const card = el("div", "card");
+  card.append(el("div", "q", `You asked: “${question}”`));
+  card.append(el("div", "headline", spec.headline || ""));
+  if (spec.say) card.append(el("p", "say", spec.say));
+  if (Array.isArray(spec.tiles) && spec.tiles.length) {
+    const tiles = el("div", "tiles");
+    for (const t of spec.tiles.slice(0, 4)) {
+      const tile = el("div", "tile");
+      tile.append(el("span", "k", t.label || ""), el("span", "v", t.value || ""));
+      if (t.change) tile.append(el("span", "d " + (["good","bad","neutral"].includes(t.tone) ? t.tone : "neutral"), t.change));
+      tiles.append(tile);
+    }
+    card.append(tiles);
+  }
+  board.append(card);
+
+  if (chart) { chart.destroy(); chart = null; }
+  if (spec.chart && Array.isArray(spec.chart.labels) && spec.chart.labels.length) {
+    const c = el("div", "card");
+    c.append(el("div", "charttitle", spec.chart.title || ""));
+    const box = el("div", "chartbox"); const canvas = document.createElement("canvas");
+    canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", spec.chart.title || "Chart");
+    box.append(canvas); c.append(box); board.append(c);
+    drawChart(canvas, spec.chart);
+  }
+  if (spec.table && Array.isArray(spec.table.columns) && Array.isArray(spec.table.rows)) {
+    const c = el("div", "card"); const wrap = el("div", "tablewrap"); const tbl = document.createElement("table");
+    const hr = document.createElement("tr");
+    spec.table.columns.forEach((h, i) => { const th = el("th", i ? "n" : "", h); hr.append(th); });
+    const thead = document.createElement("thead"); thead.append(hr); tbl.append(thead);
+    const tb = document.createElement("tbody");
+    for (const row of spec.table.rows.slice(0, 12)) { const tr = document.createElement("tr"); (Array.isArray(row) ? row : []).forEach((v, i) => tr.append(el("td", i ? "n" : "", v))); tb.append(tr); }
+    tbl.append(tb); wrap.append(tbl); c.append(wrap); board.append(c);
+  }
+  board.append(receiptCard(entry));
+  if (Array.isArray(spec.followups) && spec.followups.length) {
+    const f = el("div", "follow");
+    for (const q of spec.followups.slice(0, 3)) { const b = el("button", "", q); b.onclick = () => ask(String(q)); f.append(b); }
+    const c = el("div", "card"); c.append(el("span", "eyebrow", "You could ask next"), f); board.append(c);
+  }
+}
+
+function receiptCard(entry) {
+  const d = document.createElement("details"); d.className = "receipt";
+  const r = entry.receipts[0];
+  d.append(el("summary", "", r ? `Receipt · ${entry.receipts.map((x) => x.tool).join(", ")}${entry.mode === "demo" ? " · example data" : ""}` : "Receipt · no numbers were fetched"));
+  if (r) {
+    const dl = el("dl", "rc");
+    const add = (k, v) => { if (v) dl.append(el("dt", "", k), el("dd", "", v)); };
+    add("Data as of", r.data_as_of); add("This period", r.this_period); add("Compared with", r.compared_with);
+    add("Your key hid", r.your_key_hid); add("Rules", r.rules_version || (r.example ? "Example data" : ""));
+    d.append(dl);
+  }
+  return d;
+}
+
+function drawChart(canvas, spec) {
+  if (!window.Chart) { canvas.replaceWith(el("p", "empty", "The chart library did not load. The numbers are in the table.")); return; }
+  const ink = css("--muted"), grid = css("--line"), S = [css("--s1"), css("--s2"), css("--s3")];
+  const num = (v) => Number(v) || 0;
+  const fmt = (v) => `${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}${spec.unit && spec.unit !== "pieces" ? " " + spec.unit : ""}`;
+  const series = (spec.series || []).slice(0, 3);
+  let type = spec.type, data, options = {};
+  const base = { responsive: true, maintainAspectRatio: false, animation: { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 500 },
+    plugins: { legend: { display: series.length > 1 && type !== "waterfall", labels: { color: ink, boxWidth: 12 } },
+      tooltip: { callbacks: { label: (c) => `${c.dataset.label ? c.dataset.label + ": " : ""}${fmt(Array.isArray(c.raw) ? c.raw[1] - c.raw[0] : c.raw)}` } } },
+    scales: { x: { ticks: { color: ink }, grid: { display: false } }, y: { ticks: { color: ink }, grid: { color: grid } } } };
+  if (type === "waterfall") {
+    const steps = series[0]?.values?.map(num) || [];
+    let run = num(spec.base?.value);
+    const labels = [spec.base?.label || "Last year", ...spec.labels.slice(0, steps.length), spec.end_label || "This period"];
+    const runs = [run]; for (const s of steps) runs.push(runs[runs.length - 1] + s);
+    const mn = Math.min(...runs), mx = Math.max(...runs);
+    const floor = mn > 0 ? Math.max(0, mn - (mx - mn) * 0.6 - mx * 0.02) : mn; // start the axis near the data so causes are visible
+    const bars = [[floor, run]], colors = [S[0]];
+    for (const s of steps) { bars.push([run, run + s]); colors.push(s >= 0 ? css("--good") : css("--bad")); run += s; }
+    bars.push([floor, run]); colors.push(S[0]);
+    data = { labels, datasets: [{ label: "", data: bars, backgroundColor: colors, borderRadius: 4, borderSkipped: false }] };
+    options = { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => { const [a, b] = c.raw; const i = c.dataIndex; return i === 0 || i === bars.length - 1 ? fmt(b) : `${b - a >= 0 ? "+" : ""}${fmt(b - a)}`; } } } } };
+    options.scales = { ...base.scales, y: { ...base.scales.y, min: floor } };
+    type = "bar";
+  } else if (type === "doughnut") {
+    const vals = series[0]?.values?.map(num) || [];
+    const palette = [S[0], S[1], S[2], css("--muted"), css("--accent"), css("--line")];
+    data = { labels: spec.labels.slice(0, 6), datasets: [{ data: vals.slice(0, 6), backgroundColor: palette, borderColor: css("--surface"), borderWidth: 2 }] };
+    options = { ...base, scales: {}, plugins: { ...base.plugins, legend: { display: true, position: "right", labels: { color: ink, boxWidth: 12 } } } };
+  } else {
+    const horizontal = type === "hbar";
+    data = { labels: spec.labels.slice(0, 12), datasets: series.map((s, i) => ({ label: s.name || "", data: (s.values || []).slice(0, 12).map(num), backgroundColor: S[i], borderRadius: 4, borderSkipped: false, maxBarThickness: 36 })) };
+    options = { ...base, indexAxis: horizontal ? "y" : "x" };
+    if (horizontal) options.scales = { x: { ticks: { color: ink }, grid: { color: grid } }, y: { ticks: { color: ink }, grid: { display: false } } };
+    type = "bar";
+  }
+  chart = new Chart(canvas, { type, data, options });
+}
+
+// ---------- small UI helpers ----------
+function setState(t) { $("state").textContent = t; }
+function setMic(s) { const m = $("mic"); m.dataset.state = s; m.setAttribute("aria-label", s === "listening" ? "Stop and ask" : s === "working" ? "Stop answering" : "Start talking"); }
+function resetSteps() { for (const li of $("steps").children) li.className = ""; }
+function step(k, label) {
+  let past = true;
+  for (const li of $("steps").children) { if (li.dataset.k === k) { li.className = "on"; past = false; } else if (past && li.className !== "done") li.className = "done"; else if (!past) li.className = ""; }
+  if (label) setState(label);
+}
+function finishSteps() { for (const li of $("steps").children) if (li.className === "on") li.className = "done"; }
+function showError(t) { setState("Could not answer"); const b = $("board"); const c = el("div", "card"); c.append(el("p", "err", t)); b.prepend(c); }
+function showTranscript(finalText, partial) {
+  const t = $("transcript"); t.replaceChildren();
+  if (!finalText && !partial) { t.append(el("span", "partial", "Your words appear here.")); return; }
+  t.append(document.createTextNode(finalText)); if (partial) t.append(el("span", "partial", (finalText ? " " : "") + partial));
+}
+function addHistory(entry) {
+  const h = $("historybox"); h.hidden = false;
+  const b = el("button", "", entry.question); b.onclick = () => render(entry);
+  h.insertBefore(b, h.children[1] || null);
+}
+function setMode(m, why) {
+  mode = m;
+  const p = $("datapill");
+  p.className = "pill " + (m === "live" ? "live" : m === "demo" ? "demo" : "");
+  p.textContent = m === "live" ? "Live data · Bi_Data" : m === "demo" ? "Example data" : "Checking data…";
+  const b = $("banner");
+  if (m === "demo" && why) { b.hidden = false; b.replaceChildren(el("b", "", "Example data. "), document.createTextNode(why)); } else if (m === "live") b.hidden = true;
+}
+
+// ---------- voice in ----------
+$("mic").addEventListener("click", () => {
+  if (busy) { controller?.abort(); return; }
+  if (!dictation) { $("typedbox").focus(); return; }
+  if (dictation.active()) { dictation.stop().catch(() => {}); return; }
+  buffer = ""; showTranscript("", "");
+  dictation.start().catch((e) => {
+    if (e.code === "not_granted") { voiceUnavailable("The microphone is switched off for this page. You can type instead, or allow it from the page's Permissions menu."); }
+    else if (e.code === "unavailable") voiceUnavailable("Voice is not available for this account here. Type instead.");
+    else if (e.code !== "stopped" && e.code !== "dismissed") setState("The microphone did not start. Tap to try again.");
+  });
+});
+function voiceUnavailable(msg) { $("typed").hidden = false; $("hint").textContent = msg; setState("Type your question"); }
+$("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("typedbox").value; $("typedbox").value = ""; showTranscript(v, ""); ask(v); });
+document.querySelectorAll(".try button").forEach((b) => b.addEventListener("click", () => { showTranscript(b.dataset.q, ""); ask(b.dataset.q); }));
+$("voicebtn").addEventListener("click", () => {
+  speakOn = !speakOn; $("voicebtn").setAttribute("aria-pressed", String(speakOn));
+  $("voicebtn").textContent = `Spoken answers: ${speakOn ? "on" : "off"}`; if (!speakOn) tts?.stop?.();
+});
+
+// ---------- start-up: light up each capability as it arrives ----------
+(async () => {
+  const c = window.claude;
+  if (!c?.use) { setMode("demo", "This page needs the Claude app to listen, think and fetch numbers."); voiceUnavailable("Open this page in Claude to talk to it."); return; }
+  [dictation, tts, sample, mcp] = await Promise.all(["dictation", "tts", "sample", "mcp"].map((n) => c.use(n).catch(() => null)));
+  if (dictation) {
+    dictation.onPartial(({ text }) => showTranscript(buffer, text));
+    dictation.onFinal(({ text }) => { buffer = (buffer + text).replace(/^\s+/, ""); showTranscript(buffer, ""); });
+    dictation.onState(({ state, reason }) => {
+      if (state === "listening" || state === "starting") { setMic("listening"); setState(state === "starting" ? "Opening the microphone…" : "Listening…"); }
+      else if (state === "finishing") setState("Catching your last words…");
+      else if (state === "idle") {
+        setMic(busy ? "working" : "idle");
+        if ((reason === "stopped" || reason === "viewer_stopped") && buffer.trim()) ask(buffer);
+        else if (!busy) setState(reason === "not_granted" ? "Microphone not allowed" : "Tap and speak");
+        if (reason === "not_granted") voiceUnavailable("The microphone is switched off for this page. You can type instead.");
+        if (reason === "unavailable") voiceUnavailable("Voice is not available for this account here. Type instead.");
+      }
+    });
+  } else voiceUnavailable("Voice works in Chrome or the Claude desktop app. Type instead.");
+  if (!tts) { $("voicebtn").hidden = true; speakOn = false; }
+  if (!sample) { setMode("demo", "Claude is not available on this screen, so it cannot answer questions."); return; }
+  if (!mcp) { setMode("demo", noLiveText("server_not_connected")); return; }
+  try {
+    const list = await mcp.listTools(SERVER);
+    const found = list.servers.some((s) => s.server === SERVER);
+    found ? setMode("live") : setMode("demo", noLiveText("server_not_connected"));
+  } catch (e) { setMode("demo", noLiveText(e.code)); }
+})();
+</script>

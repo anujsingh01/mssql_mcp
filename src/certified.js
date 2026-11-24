@@ -112,7 +112,7 @@ export function registerCertified(server, key) {
     const of = ranked.length;
     const band = (rank) => (rank <= Math.ceil(of / 4) ? "top quarter" : rank > of - Math.ceil(of / 4) ? "bottom quarter" : "middle half");
     const rcpt = receipt(key, "branch_rank", w, { ranked_by: `growth in ${measure}`, branches_compared: of });
-    if (key.role === "owner") return { answer: { ranking: ranked }, receipt: rcpt };
+    if (key.role !== "branch") return { answer: { ranking: ranked }, receipt: rcpt };
     const mine = ranked.filter((x) => key.branches.map((b) => b.toLowerCase()).includes(String(x.branch).toLowerCase()));
     return {
       answer: mine.map((x) => ({

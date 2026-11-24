@@ -7,7 +7,14 @@
   "branch-chennai": {
     "label": "Chennai branch manager",
     "role": "branch",
-    "branches": ["Chennai"],
+    "branches": [
+      "Chennai"
+    ],
     "note": "Sees only the Chennai branch. Can learn its rank among branches but never another branch's numbers."
+  },
+  "finance": {
+    "label": "Head of Finance",
+    "role": "department",
+    "note": "Sees all regions, branches and channels through the certified questions. No free SQL, watchdog or audit log."
   }
 }
