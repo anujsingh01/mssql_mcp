@@ -1,11 +1,22 @@
 // Certified questions: fixed, checked formulas that any key may ask. The key decides which rows they see.
 import { z } from "zod";
-import { audited } from "./audit.js";
+import { audited, Blocked } from "./audit.js";
+import * as local from "./local.js";
 import { resolveBranches } from "./keys.js";
 import {
   fromFor, cachedQuery, KEPT, LINE, DIMS, BRANCH_UNIVERSE, IN_WINDOWS, IS_CY,
-  windows, scopeFilter, keyNeedsCustomer, receipt, round, growth, crore, dataAsOf,
+  windows, windowsFrom, scopeFilter, keyNeedsCustomer, receipt, round, growth, crore, dataAsOf,
 } from "./golden.js";
+
+// Where an answer comes from: the morning copy when it is fresh (fast), otherwise the live database;
+// and the copy again, with a warning, when the database cannot be reached (offline).
+const OFFLINE = /ESOCKET|ETIMEOUT|ECONNREFUSED|ELOGIN|EHOSTUNREACH|ENETUNREACH|getaddrinfo|Failed to connect|connect ETIMEDOUT/i;
+function stamp(result, info, offline) {
+  const at = info ? new Date(info.synced_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  result.receipt.source = info ? `Morning copy made ${at} (sales up to ${info.data_as_of})` : "Live database";
+  if (offline) result.receipt.warning = `The database could not be reached (VPN off?). This answer comes from the copy made ${at}, with sales up to ${info.data_as_of}.`;
+  return result;
+}
 
 const period = z.enum(["MTD", "QTD", "YTD"]).default("YTD")
   .describe("MTD = this month so far, QTD = this quarter so far, YTD = this financial year so far (from 1 April). Always compared with the same dates last year.");
@@ -20,10 +31,51 @@ const filters = {
 const money = (v) => ({ rupees: round(v), crore: crore(v) });
 
 export function registerCertified(server, key) {
-  const tool = (name, def, fn) => server.registerTool(name, def, audited(key, name, async (args) => {
-    await resolveBranches(key);
-    return fn(args);
+  const tool = (name, def, fn, fromCopy) => server.registerTool(name, def, audited(key, name, async (args) => {
+    const info = process.env.VAANI_LIVE_ONLY ? null : local.localInfo();
+    const copyCovers = info && (!args.as_of || args.as_of <= info.data_as_of);
+    if (copyCovers && (local.localIsFresh() || process.env.VAANI_LOCAL_ONLY)) return stamp(fromCopy(args, info), info, false);
+    try {
+      await resolveBranches(key);
+      return stamp(await fn(args), null, false);
+    } catch (e) {
+      if (!(e instanceof Blocked) && copyCovers && OFFLINE.test(`${e.code || ""} ${e.message || ""}`)) return stamp(fromCopy(args, info), info, true);
+      throw e;
+    }
   }));
+  const rankOut = (rows, w, measure) => {
+    const ranked = rows.filter((x) => Number(x.py) > 0)
+      .map((x) => ({ branch: x.branch, region: x.region, this_period: round(x.cy), last_year: round(x.py), growth_pct: growth(x.cy, x.py) }))
+      .sort((a, b) => b.growth_pct - a.growth_pct)
+      .map((x, i) => ({ rank: i + 1, ...x }));
+    const of = ranked.length;
+    const band = (rank) => (rank <= Math.ceil(of / 4) ? "top quarter" : rank > of - Math.ceil(of / 4) ? "bottom quarter" : "middle half");
+    const rcpt = receipt(key, "branch_rank", w, { ranked_by: `growth in ${measure}`, branches_compared: of });
+    if (key.role !== "branch") return { answer: { ranking: ranked }, receipt: rcpt };
+    const mine = ranked.filter((x) => key.branches.map((b) => b.toLowerCase()).includes(String(x.branch).toLowerCase()));
+    return {
+      answer: mine.map((x) => ({ branch: x.branch, your_rank: x.rank, out_of: of, band: band(x.rank), your_growth_pct: x.growth_pct, your_this_period: x.this_period, your_last_year: x.last_year })),
+      receipt: { ...rcpt, your_key_hid: "Every other branch's name, figures and growth. Only your position is shown." },
+    };
+  };
+  const lostDates = (latest, quiet_days) => {
+    const end = new Date(latest + "T00:00:00Z"); end.setUTCDate(end.getUTCDate() + 1);
+    const qs = new Date(end); qs.setUTCDate(qs.getUTCDate() - quiet_days);
+    const lb = new Date(qs); lb.setUTCFullYear(lb.getUTCFullYear() - 1);
+    const d8 = (d) => d.toISOString().slice(0, 10).replace(/-/g, "");
+    return { end, qs, lb, d8 };
+  };
+  const lostOut = (rows, latest, min_active_months, qs, lb) => {
+    const iso = (d) => d.toISOString().slice(0, 10);
+    return {
+      answer: rows.map((x) => ({ customer: x.name, customer_code: x.code, branch: x.branch, channel: x.channel,
+        months_bought_last_year: x.active_months, usual_monthly_revenue: money(x.avg_monthly), last_purchase: x.last_purchase })),
+      receipt: receipt(key, "lost_customers", { data_as_of: latest }, {
+        rule: `Bought in at least ${min_active_months} of the 12 months from ${iso(lb)}, and nothing from ${iso(qs)} to ${latest}`,
+        compared_with: "Each customer's own buying pattern",
+      }),
+    };
+  };
 
   tool("sales_summary", {
     title: "Sales summary",
@@ -48,6 +100,9 @@ export function registerCertified(server, key) {
       },
       receipt: receipt(key, "sales_summary", w),
     };
+  }, ({ period, as_of, ...f }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of);
+    return { answer: local.summary(key, f, w), receipt: receipt(key, "sales_summary", w) };
   });
 
   tool("why_did_it_move", {
@@ -89,6 +144,9 @@ export function registerCertified(server, key) {
       },
       receipt: receipt(key, "why_did_it_move", w, { split_by: by }),
     };
+  }, ({ period, measure, as_of, by, top, ...f }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of);
+    return { answer: local.whyMoved(key, f, w, measure, by, top), receipt: receipt(key, "why_did_it_move", w, { split_by: by }) };
   });
 
   tool("branch_rank", {
@@ -107,22 +165,10 @@ export function registerCertified(server, key) {
              SUM(CASE WHEN ${IS_CY} THEN 0 ELSE ${LINE[measure]} END) AS py
       ${fromFor(keyNeedsCustomer(key))} WHERE ${IN_WINDOWS} AND ${KEPT}${dom} AND ${BRANCH_UNIVERSE}${slice}
       GROUP BY b.[Branch Name]`, { params: rparams });
-    const ranked = r.rows.filter((x) => Number(x.py) > 0)
-      .map((x) => ({ branch: x.branch, region: x.region, this_period: round(x.cy), last_year: round(x.py), growth_pct: growth(x.cy, x.py) }))
-      .sort((a, b) => b.growth_pct - a.growth_pct)
-      .map((x, i) => ({ rank: i + 1, ...x }));
-    const of = ranked.length;
-    const band = (rank) => (rank <= Math.ceil(of / 4) ? "top quarter" : rank > of - Math.ceil(of / 4) ? "bottom quarter" : "middle half");
-    const rcpt = receipt(key, "branch_rank", w, { ranked_by: `growth in ${measure}`, branches_compared: of });
-    if (key.role !== "branch") return { answer: { ranking: ranked }, receipt: rcpt };
-    const mine = ranked.filter((x) => key.branches.map((b) => b.toLowerCase()).includes(String(x.branch).toLowerCase()));
-    return {
-      answer: mine.map((x) => ({
-        branch: x.branch, your_rank: x.rank, out_of: of, band: band(x.rank),
-        your_growth_pct: x.growth_pct, your_this_period: x.this_period, your_last_year: x.last_year,
-      })),
-      receipt: { ...rcpt, your_key_hid: "Every other branch's name, figures and growth. Only your position is shown." },
-    };
+    return rankOut(r.rows, w, measure);
+  }, ({ period, measure, as_of }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of);
+    return rankOut(local.branchRank(key, w, measure), w, measure);
   });
 
   tool("top_list", {
@@ -153,6 +199,13 @@ export function registerCertified(server, key) {
       })),
       receipt: receipt(key, "top_list", w, { measure, kind }),
     };
+  }, ({ period, measure, as_of, kind, n, ...f }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of);
+    return {
+      answer: local.topList(key, f, w, measure, kind, n).map((x, i) => ({ rank: i + 1, name: x.name, ...(kind === "customers" ? { customer_code: x.code } : {}),
+        this_period: round(x.cy), last_year: round(x.py), growth_pct: growth(x.cy, x.py) })),
+      receipt: receipt(key, "top_list", w, { measure, kind }),
+    };
   });
 
   tool("lost_customers", {
@@ -166,10 +219,7 @@ export function registerCertified(server, key) {
     },
   }, async ({ quiet_days, min_active_months, n, ...f }) => {
     const latest = await dataAsOf();
-    const end = new Date(latest + "T00:00:00Z"); end.setUTCDate(end.getUTCDate() + 1);
-    const qs = new Date(end); qs.setUTCDate(qs.getUTCDate() - quiet_days);
-    const lb = new Date(qs); lb.setUTCFullYear(lb.getUTCFullYear() - 1);
-    const d8 = (d) => d.toISOString().slice(0, 10).replace(/-/g, "");
+    const { end, qs, lb, d8 } = lostDates(latest, quiet_days);
     const params = { qs: d8(qs), lb: d8(lb), en: d8(end), minm: min_active_months };
     const scope = scopeFilter(key, f, params);
     const month = "CASE WHEN s.BillingDate < @qs THEN CONVERT(char(6), s.BillingDate, 112) END";
@@ -183,17 +233,11 @@ export function registerCertified(server, key) {
       GROUP BY s.CustomerCode
       HAVING COUNT(DISTINCT ${month}) >= @minm AND MAX(s.BillingDate) < @qs
       ORDER BY avg_monthly DESC`, { params });
-    const iso = (d) => d.toISOString().slice(0, 10);
-    return {
-      answer: r.rows.map((x) => ({
-        customer: x.name, customer_code: x.code, branch: x.branch, channel: x.channel,
-        months_bought_last_year: x.active_months, usual_monthly_revenue: money(x.avg_monthly), last_purchase: x.last_purchase,
-      })),
-      receipt: receipt(key, "lost_customers", { data_as_of: latest }, {
-        rule: `Bought in at least ${min_active_months} of the 12 months from ${iso(lb)}, and nothing from ${iso(qs)} to ${latest}`,
-        compared_with: "Each customer's own buying pattern",
-      }),
-    };
+    return lostOut(r.rows, latest, min_active_months, qs, lb);
+  }, ({ quiet_days, min_active_months, n, ...f }, info) => {
+    const latest = info.data_as_of;
+    const { end, qs, lb, d8 } = lostDates(latest, quiet_days);
+    return lostOut(local.lostCustomers(key, f, { qs: d8(qs), lb: d8(lb), en: d8(end), minm: min_active_months, n }), latest, min_active_months, qs, lb);
   });
 }
 const CHANNEL_SQL = `COALESCE(NULLIF(c.Channel,''), CASE WHEN s.SalesOrg = 'EXP' THEN 'Exports' END)`;

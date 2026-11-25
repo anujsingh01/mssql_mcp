@@ -47,5 +47,25 @@
       "APPLIANCES"
     ],
     "note": "Sees only Appliances products, across all regions and channels."
+  },
+  "supply": {
+    "label": "Supply chain head",
+    "role": "department",
+    "toolset": "supply",
+    "note": "Sees stock in every plant, stock cover and moves between company buildings. No customer names or sales prices."
+  },
+  "service": {
+    "label": "Service head",
+    "role": "department",
+    "toolset": "service",
+    "note": "Sees the monthly service quality scorecard by branch, manager and service centre."
+  },
+  "rep-2782": {
+    "label": "Field sales rep \u00b7 Vijaya Kumar P, Chennai",
+    "role": "scoped",
+    "reps": [
+      "00002782"
+    ],
+    "note": "Sees only the customers and sales booked under rep code 2782."
   }
 }

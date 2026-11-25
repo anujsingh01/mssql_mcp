@@ -14,8 +14,9 @@ export function loadKey(id = process.env.MSSQL_KEY) {
   if (!k) throw new Error(`Unknown key "${id}". Known keys: ${Object.keys(KEYS).join(", ")}`);
   if (!["owner", "branch", "department", "scoped"].includes(k.role)) throw new Error(`Key "${id}" has an unsupported role "${k.role}".`);
   if (k.role === "branch" && !(k.branches || []).length) throw new Error(`Key "${id}" lists no branches.`);
-  if (k.role === "scoped" && !["regions", "channels", "segments"].some((f) => (k[f] || []).length)) throw new Error(`Key "${id}" limits nothing.`);
-  return { id, ...k, branchCodes: null };
+  if (k.role === "scoped" && !["regions", "channels", "segments", "reps"].some((f) => (k[f] || []).length)) throw new Error(`Key "${id}" limits nothing.`);
+  if (k.toolset && !["sales", "supply", "service"].includes(k.toolset)) throw new Error(`Key "${id}" has an unknown toolset "${k.toolset}".`);
+  return { id, toolset: "sales", ...k, branchCodes: null };
 }
 
 /** Looks up the branch codes behind a branch key's names. Fails closed if none are found. */

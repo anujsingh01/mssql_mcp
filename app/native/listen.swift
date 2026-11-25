@@ -1,6 +1,8 @@
 // Vaani speech helper: listens on the microphone and prints what it hears as JSON lines.
 //   {"type":"ready"} {"type":"partial","text":...} {"type":"final","text":...} {"type":"error","message":...}
 // Send "stop" on stdin (or close it) to finish; the last words arrive as "final", then it exits.
+// "<lang> --auto <pause> <nospeech>": hands-free. A pause of <pause> seconds after speech ends the turn;
+// <nospeech> seconds with no words at all ends it with an empty "final".
 import Foundation
 import AVFoundation
 import Speech
@@ -28,6 +30,13 @@ if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition 
 var task: SFSpeechRecognitionTask?
 var lastText = ""
 var finished = false
+var stopping = false
+let args = CommandLine.arguments
+let auto = args.count > 2 && args[2] == "--auto"
+let pauseSec = auto && args.count > 3 ? Double(args[3]) ?? 1.3 : 1.3
+let noSpeechSec = auto && args.count > 4 ? Double(args[4]) ?? 8 : 8
+var lastChange = Date()
+var startedAt = Date()
 
 func finish() {
   if finished { return }
@@ -44,20 +53,38 @@ func start() {
   do { try engine.start() } catch { fail("The microphone could not start: \(error.localizedDescription)") }
   task = recognizer.recognitionTask(with: request) { result, error in
     if let r = result {
-      lastText = r.bestTranscription.formattedString
-      if r.isFinal { finish() } else { emit(["type": "partial", "text": lastText]) }
+      let t = r.bestTranscription.formattedString
+      let isFinal = r.isFinal
+      // Text and the time of the last new word change together, on the main thread, so the pause
+      // timer never sees new words with an old time (that cut people off after their first word).
+      DispatchQueue.main.async {
+        if t != lastText { lastText = t; lastChange = Date() }
+        if isFinal { finish() } else { emit(["type": "partial", "text": lastText]) }
+      }
     }
     if error != nil && !finished {
-      if lastText.isEmpty { emit(["type": "error", "message": "I could not hear anything. Check the microphone and try again."]) ; finished = true; exit(1) }
+      if lastText.isEmpty && !auto { emit(["type": "error", "message": "I could not hear anything. Check the microphone and try again."]) ; finished = true; exit(1) }
       finish()
     }
   }
   emit(["type": "ready"])
+  startedAt = Date(); lastChange = Date()
+  if auto {
+    // Hands-free: watch for the pause that ends a sentence.
+    Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
+      if stopping || finished { return }
+      let now = Date()
+      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseSec { stop() }
+      else if lastText.isEmpty && now.timeIntervalSince(startedAt) > noSpeechSec { stop() }
+    }
+  }
 }
 
 func stop() {
+  if stopping { return }
+  stopping = true
   engine.stop(); engine.inputNode.removeTap(onBus: 0); request.endAudio()
-  DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { finish() } // safety: never hang
+  DispatchQueue.main.asyncAfter(deadline: .now() + (auto ? 1.0 : 2.5)) { finish() } // safety: never hang
 }
 
 SFSpeechRecognizer.requestAuthorization { status in

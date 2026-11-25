@@ -9,6 +9,7 @@ const cfg = {
   node: process.execPath,
   claude: which("claude"),
   server: path.resolve(appDir, "../src/server.js"),
+  uv: which("uv"),
   model: "sonnet",
 };
 for (const [k, v] of Object.entries(cfg)) if (k !== "model" && !fs.existsSync(v)) throw new Error(`${k} not found at ${v}`);

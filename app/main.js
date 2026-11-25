@@ -9,6 +9,7 @@ const readline = require("node:readline");
 app.setName("Vaani");
 const CFG = JSON.parse(fs.readFileSync(path.join(__dirname, "vaani.config.json"), "utf8"));
 const HELPER = app.isPackaged ? path.join(process.resourcesPath, "vaani-listen") : path.join(__dirname, "native/vaani-listen");
+const SPEAKER = app.isPackaged ? path.join(process.resourcesPath, "vaani-speak") : path.join(__dirname, "native/vaani-speak");
 
 // Demo sign-in. In the real product this is the person's Microsoft work login, checked on a company server.
 const PEOPLE = {
@@ -19,14 +20,19 @@ const PEOPLE = {
   "branch-chennai": { label: "Chennai branch manager", key: "branch-chennai", scope: "Chennai only" },
   "channel-ecommerce": { label: "E-commerce channel head", key: "channel-ecommerce", scope: "E-commerce and quick commerce only" },
   "segment-appliances": { label: "Appliances business head", key: "segment-appliances", scope: "Appliances products only" },
+  supply: { label: "Supply chain head", key: "supply", scope: "Stock, stock cover and transfers · no customer prices", tools: ["stock_summary", "stock_cover", "internal_transfers"] },
+  service: { label: "Service head", key: "service", scope: "Monthly service scorecard", tools: ["service_scorecard"] },
+  "rep-2782": { label: "Field sales rep", key: "rep-2782", scope: "Vijaya Kumar P, Chennai · own customers only" },
 };
 // Roles whose data is not verified yet: shown on the sign-in screen, not usable.
 const COMING = [
-  { label: "Supply chain head", why: "Needs the stock tables checked first" },
-  { label: "Service head", why: "Needs the complaint tables checked first" },
-  { label: "Field sales rep", why: "Needs a list of which rep owns which customers" },
+  { label: "Live service tickets", why: "The ticket table stopped updating in March 2024; IT needs to fix the nightly load" },
+  { label: "Sales targets", why: "Target figures exist but are not yet checked against the official target sheet" },
 ];
-const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers"];
+const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast"];
+// The business memory: plain-language facts about the company, read fresh each time a session starts.
+const CONTEXT_FILE = path.join(path.dirname(CFG.server), "../config/business-context.md");
+const businessContext = () => { try { return fs.readFileSync(CONTEXT_FILE, "utf8"); } catch { return ""; } };
 const BUILTINS_OFF = "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite,MultiEdit";
 const LANG_NAMES = { "en-IN": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "te-IN": "Telugu", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati" };
 
@@ -51,12 +57,13 @@ function createWindow() {
   win.loadFile(path.join(__dirname, "renderer/index.html"));
   return win;
 }
-if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST) app.whenReady().then(() => {
+if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST && !process.env.VAANI_WARMTEST) app.whenReady().then(() => {
   if (!app.isPackaged && process.platform === "darwin") app.dock.setIcon(path.join(__dirname, "build/vaani.png"));
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on("window-all-closed", () => app.quit());
+// On a Mac, closing the window keeps Vaani running in the Dock; clicking the Dock icon opens it again.
+app.on("window-all-closed", () => { if (process.platform !== "darwin" || process.env.VAANI_SELFTEST || process.env.VAANI_UITEST || process.env.VAANI_WARMTEST) app.quit(); });
 
 ipcMain.handle("people", () => ({ people: Object.entries(PEOPLE).map(([id, p]) => ({ id, label: p.label, scope: p.scope })), coming: COMING }));
 
@@ -73,12 +80,13 @@ ipcMain.handle("languages", () => new Promise((resolve) => {
 }));
 
 let listener = null;
-ipcMain.handle("listen:start", (e, lang) => {
+ipcMain.handle("listen:start", (e, lang, auto) => {
   if (listener) return true;
   if (!LANG_NAMES[lang]) lang = "en-IN";
   const send = (m) => { log("voice", m); if (!e.sender.isDestroyed()) e.sender.send("listen:event", m); };
   log("voice start", lang);
-  listener = spawn(HELPER, [lang], { stdio: ["pipe", "pipe", "pipe"] });
+  // Hands-free: a 1.3-second pause ends the sentence; 8 seconds of silence ends listening.
+  listener = spawn(HELPER, auto ? [lang, "--auto", "1.3", "8"] : [lang], { stdio: ["pipe", "pipe", "pipe"] });
   readline.createInterface({ input: listener.stdout }).on("line", (l) => { try { send(JSON.parse(l)); } catch {} });
   listener.on("error", (err) => send({ type: "error", message: `The voice helper did not start: ${err.message}` }));
   listener.stderr.on("data", (d) => log("voice stderr", String(d)));
@@ -90,6 +98,209 @@ ipcMain.handle("listen:start", (e, lang) => {
   return true;
 });
 ipcMain.handle("listen:stop", () => { if (listener) listener.stdin.write("stop\n"); return true; });
+
+// ---------- voice out: Apple's own voices, best quality first ----------
+ipcMain.handle("voices", () => new Promise((resolve) => {
+  const p = spawn(SPEAKER, ["--voices"]); let out = "";
+  p.stdout.on("data", (d) => { out += d; });
+  p.on("error", () => resolve([]));
+  p.on("close", () => resolve(out.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)));
+}));
+// ---------- voice out: ElevenLabs (with the owner's key), else Microsoft's free voices, else the Mac voice ----------
+// Microsoft's voices were chosen by the owner on 2026-11-24 knowing the text goes to Microsoft; ElevenLabs
+// is used only once the owner saves an ElevenLabs key in Settings (the text then goes to ElevenLabs).
+const { safeStorage } = require("electron");
+const NEURAL = { "en-IN": { female: "en-IN-NeerjaExpressiveNeural", male: "en-IN-PrabhatNeural" }, "hi-IN": { female: "hi-IN-SwaraNeural", male: "hi-IN-MadhurNeural" } };
+const SETTINGS_FILE = path.join(app.getPath("userData"), "settings.json");
+const readSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8")); } catch { return {}; } };
+const writeSettings = (s) => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2));
+function elKey() {
+  const s = readSettings();
+  if (!s.elKeyEnc) return null;
+  try { return safeStorage.decryptString(Buffer.from(s.elKeyEnc, "base64")); } catch { return null; }
+}
+/** Which engine and voice will speak, for a language and gender. */
+function voiceFor(lang, gender) {
+  const s = readSettings(), g = gender === "male" ? "male" : "female";
+  if (s.provider === "elevenlabs" && s.el?.[g] && elKey()) return { engine: "elevenlabs", id: s.el[g], model: s.el.model || "eleven_flash_v2_5" };
+  return { engine: "microsoft", id: (NEURAL[lang] || NEURAL["en-IN"])[g] };
+}
+let speaking = null, speakSeq = 0;
+function play(cmd, args, input) {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args); speaking = p;
+    p.on("error", (err) => { log("speak error", cmd, err.message); resolve(false); });
+    p.on("close", (code, signal) => { if (speaking === p) speaking = null; resolve(code === 0 || !!signal); });
+    if (input != null) p.stdin.end(input);
+  });
+}
+function microsoftTTS(text, voice, file) {
+  return new Promise((resolve) => {
+    const env = { ...process.env, PATH: `${path.dirname(CFG.uv || "/opt/homebrew/bin/uv")}:/usr/bin:/bin`, HOME: os.homedir() };
+    const p = spawn(CFG.uv || "/opt/homebrew/bin/uv", ["run", "--quiet", "--with", "edge-tts", "edge-tts", "--voice", voice, "--file", "-", "--write-media", file], { env });
+    let err = "";
+    const t = setTimeout(() => p.kill("SIGTERM"), 15000);
+    p.stderr.on("data", (d) => { err += d; });
+    p.on("error", (e) => { clearTimeout(t); log("microsoft voice error", e.message); resolve(false); });
+    p.on("close", (code) => { clearTimeout(t); if (code !== 0) log("microsoft voice failed", code, err.slice(0, 300)); resolve(code === 0 && fs.existsSync(file) && fs.statSync(file).size > 1000); });
+    p.stdin.end(text);
+  });
+}
+async function elevenTTS(text, v, file, key = elKey()) {
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.id)}?output_format=mp3_44100_128`, {
+      method: "POST", headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
+      body: JSON.stringify({ text, model_id: v.model, voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true } }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) { log("elevenlabs failed", r.status, (await r.text()).slice(0, 300)); return false; }
+    fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+    return fs.statSync(file).size > 1000;
+  } catch (e) { log("elevenlabs error", e.message); return false; }
+}
+const synth = (text, v, file) => (v.engine === "elevenlabs" ? elevenTTS(text, v, file) : microsoftTTS(text, v.id, file));
+ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId }) => {
+  if (speaking) speaking.kill("SIGTERM");
+  const seq = ++speakSeq;
+  text = String(text || "").slice(0, 2000);
+  if (!text.trim()) return true;
+  const v = voiceFor(lang, gender);
+  const file = path.join(app.getPath("temp"), `vaani-say-${process.pid}-${seq}.mp3`);
+  let ok = await synth(text, v, file);
+  if (!ok && v.engine === "elevenlabs") ok = await microsoftTTS(text, (NEURAL[lang] || NEURAL["en-IN"])[gender === "male" ? "male" : "female"], file);
+  if (seq !== speakSeq) return true; // a newer answer started meanwhile
+  if (ok) { log("spoke", { engine: v.engine, voice: v.id }); await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); return true; }
+  log("spoke", { engine: "mac", voice: fallbackId });
+  await play(SPEAKER, [String(fallbackId || ""), "1"], text);
+  return true;
+});
+
+// ---------- Settings: voice service, ElevenLabs key (kept encrypted in the Mac keychain) and voices ----------
+ipcMain.handle("settings:get", () => {
+  const s = readSettings();
+  return { provider: s.provider || "microsoft", el: s.el || {}, hasKey: !!elKey(), encryption: safeStorage.isEncryptionAvailable() };
+});
+ipcMain.handle("settings:set", (_e, patch) => {
+  const s = readSettings();
+  if (patch.provider) s.provider = patch.provider === "elevenlabs" ? "elevenlabs" : "microsoft";
+  if (patch.el) s.el = { ...(s.el || {}), ...patch.el };
+  writeSettings(s); log("settings saved", { provider: s.provider, el: s.el });
+  return true;
+});
+ipcMain.handle("el:key", async (_e, key) => {
+  key = String(key || "").trim();
+  const s = readSettings();
+  if (!key) { delete s.elKeyEnc; if (s.provider === "elevenlabs") s.provider = "microsoft"; writeSettings(s); return { ok: true, removed: true }; }
+  // Check the key works before keeping it.
+  try {
+    const r = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return { ok: false, error: r.status === 401 ? "ElevenLabs did not accept this key." : `ElevenLabs answered ${r.status}.` };
+  } catch (e) { return { ok: false, error: "Could not reach ElevenLabs. Check the internet connection." }; }
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: "This Mac cannot store the key securely." };
+  s.elKeyEnc = safeStorage.encryptString(key).toString("base64");
+  writeSettings(s); log("elevenlabs key saved");
+  return { ok: true };
+});
+ipcMain.handle("el:voices", async () => {
+  const key = elKey(); if (!key) return { error: "Save an ElevenLabs key first." };
+  try {
+    const r = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return { error: `ElevenLabs answered ${r.status}.` };
+    const j = await r.json();
+    return { voices: (j.voices || []).map((v) => ({ id: v.voice_id, name: v.name, gender: v.labels?.gender || "", accent: v.labels?.accent || "", category: v.category || "" })) };
+  } catch { return { error: "Could not reach ElevenLabs." }; }
+});
+ipcMain.handle("el:test", async (_e, { voiceId, model, lang }) => {
+  const key = elKey(); if (!key) return { ok: false, error: "Save an ElevenLabs key first." };
+  if (speaking) speaking.kill("SIGTERM");
+  const file = path.join(app.getPath("temp"), `vaani-test-${Date.now()}.mp3`);
+  const text = lang === "hi-IN" ? "नमस्ते! मैं वाणी हूँ। इस महीने की बिक्री पिछले साल से काफ़ी आगे चल रही है।" : "Hi! I'm Vaani. Good news: this month is running well ahead of last year, mostly thanks to the festive season.";
+  const ok = await elevenTTS(text, { id: voiceId, model: model || "eleven_flash_v2_5" }, file, key);
+  if (ok) { await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
+  return { ok, error: ok ? null : "ElevenLabs could not speak with this voice. See the log for details." };
+});
+
+// ---------- instant replies: short phrases recorded ahead in the chosen voice, played the moment you ask ----------
+const PHRASES = {
+  "en-IN": {
+    question: () => ["Let me check that for you.", "Sure, one moment.", "Got it, pulling the numbers now.", "Okay, looking into it."],
+    brief: () => [`${greeting("en")} Let me pull together your brief.`],
+    bye: () => ["Okay, I'll be here when you need me."],
+  },
+  "hi-IN": {
+    question: (g) => g === "male" ? ["ज़रूर, मैं अभी देखता हूँ।", "एक पल, आंकड़े निकाल रहा हूँ।", "ठीक है, देखता हूँ।"] : ["ज़रूर, मैं अभी देखती हूँ।", "एक पल, आंकड़े निकाल रही हूँ।", "ठीक है, देखती हूँ।"],
+    brief: (g) => [`${greeting("hi")} आपकी आज की रिपोर्ट तैयार ${g === "male" ? "कर रहा" : "कर रही"} हूँ।`],
+    bye: () => ["ठीक है, जब ज़रूरत हो, बुला लीजिए।"],
+  },
+};
+function greeting(l) {
+  const h = new Date().getHours();
+  if (l === "hi") return h < 12 ? "सुप्रभात!" : "नमस्ते!";
+  return h < 12 ? "Good morning!" : h < 17 ? "Good afternoon!" : "Good evening!";
+}
+const CACHE = path.join(app.getPath("userData"), "voice-cache");
+const clipFile = (v, text) => path.join(CACHE, `${v.engine}-${String(v.id).replace(/[^\w-]/g, "")}-${v.model || ""}-${require("node:crypto").createHash("sha1").update(text).digest("hex").slice(0, 16)}.mp3`);
+const making = new Set();
+async function makeClip(v, text) {
+  const file = clipFile(v, text);
+  if (fs.existsSync(file) || making.has(file)) return;
+  making.add(file); fs.mkdirSync(CACHE, { recursive: true });
+  const tmp = file + ".part.mp3";
+  const ok = await synth(text, v, tmp);
+  try { if (ok) fs.renameSync(tmp, file); else fs.rmSync(tmp, { force: true }); } catch {}
+  making.delete(file);
+}
+/** Record every phrase for this language and voice in the background, so they play instantly later. */
+async function prepareClips(lang, gender) {
+  const v = voiceFor(lang, gender);
+  for (const kind of ["question", "brief", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
+}
+ipcMain.handle("voice:prepare", (_e, lang, gender) => { prepareClips(lang, gender); return true; });
+ipcMain.handle("filler", async (_e, { kind, lang, gender }) => {
+  const list = PHRASES[lang]?.[kind]?.(gender) || PHRASES["en-IN"][kind](gender);
+  const text = list[Math.floor(Math.random() * list.length)];
+  const file = clipFile(voiceFor(lang, gender), text);
+  if (speaking) speaking.kill("SIGTERM");
+  const seq = ++speakSeq;
+  if (fs.existsSync(file)) { await play("/usr/bin/afplay", [file]); return true; }
+  prepareClips(lang, gender); // not recorded yet: say it with the Mac voice now, record it for next time
+  if (seq === speakSeq) await play(SPEAKER, ["", "1.05"], text);
+  return true;
+});
+
+ipcMain.handle("speak:stop", () => { speakSeq++; if (speaking) speaking.kill("SIGTERM"); speaking = null; return true; });
+ipcMain.handle("voices:settings", () => shell.openExternal("x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent"));
+
+// ---------- the morning copy: a fast local copy of sales, refreshed when older than 12 hours ----------
+const SYNC = path.join(path.dirname(CFG.server), "../scripts/sync-local.js");
+let syncing = null;
+function localInfo() {
+  return new Promise((resolve) => {
+    const p = spawn(CFG.node, [SYNC, "--info"]); let out = "";
+    p.stdout.on("data", (d) => { out += d; });
+    p.on("error", () => resolve({ exists: false }));
+    p.on("close", () => { try { resolve(JSON.parse(out)); } catch { resolve({ exists: false }); } });
+  });
+}
+function startSync(sender) {
+  if (syncing) return;
+  const send = (m) => { if (sender && !sender.isDestroyed()) sender.send("data:status", m); };
+  log("copy refresh start");
+  syncing = spawn(CFG.node, [SYNC], { env: { ...process.env, PATH: `${path.dirname(CFG.node)}:/usr/bin:/bin` } });
+  readline.createInterface({ input: syncing.stdout }).on("line", (l) => { try { send({ state: "syncing", ...JSON.parse(l) }); } catch {} });
+  let err = ""; syncing.stderr.on("data", (d) => { err += d; });
+  syncing.on("close", async (code) => {
+    syncing = null; log("copy refresh end", { code, err: err.slice(-300) });
+    send({ state: code === 0 ? "ready" : "failed", ...(await localInfo()), error: code === 0 ? null : (/ESOCKET|ETIMEOUT|connect/i.test(err) ? "The database could not be reached. Is the VPN on?" : "The refresh failed.") });
+  });
+}
+ipcMain.handle("data:info", async (e) => {
+  const i = await localInfo();
+  const stale = !i.exists || Date.now() - new Date(i.synced_at).getTime() > 12 * 3600 * 1000;
+  if (stale && !process.env.VAANI_UITEST && !process.env.VAANI_SELFTEST) startSync(e.sender);
+  return { ...i, stale, syncing: !!syncing };
+});
+ipcMain.handle("data:refresh", (e) => { startSync(e.sender); return true; });
 
 // ---------- pinned tiles: each person's own home wall, kept on this Mac ----------
 const pinFile = (personId) => path.join(app.getPath("userData"), `pins-${String(personId).replace(/[^a-z0-9-]/gi, "")}.json`);
@@ -119,6 +330,9 @@ ipcMain.handle("share", async (e, { text, rect, openTeams }) => {
 
 // ---------- the brain ----------
 const rules = (person, lang) => `You are Vaani, the voice analyst of TTK Prestige, a kitchen appliance company. You are answering for: ${person.label} (${person.scope}).
+Business memory (facts about the company; use them to explain, never as numbers):
+${businessContext()}
+---
 The person speaks; their words reach you as text and may contain small transcription slips.
 Use the tools to get numbers. Never invent or estimate a figure: every number you show must come from a tool result in this conversation. Revenue means domestic revenue in rupees. Pieces means units sold. The tools compare a period with the same dates last year; keep it that way.
 Write money in crore with 2 decimals (for example "₹182.19 Cr") or lakh for small values; pieces in lakh or crore Indian style; percentages to 1 decimal.
@@ -128,23 +342,145 @@ Choose the visual that fits:
 - what caused a change: "waterfall" (base = last year's total, steps = the biggest causes, plus "Everything else" if non-zero; end = this period's total)
 - a ranking: "hbar" with one series
 - shares of a total (up to 6 slices): "doughnut"
-If a tool result says "blocked", explain politely in "say" and offer the alternative it gives. If a tool fails because the database cannot be reached, say that the VPN may be off.
+- a trend over months: "line" with two series named "This year" and "Last year"
+- a month-end forecast: tiles (so far, forecast, last year's full month), chart null
+Think like an analyst: when the numbers move, check what drove them (another tool call is fine) before answering, and connect it to the business memory (for example the Diwali shift).
+If a receipt carries a "warning", mention it briefly in "say". If the data is from a past month (for example a monthly scorecard), name that month in the headline instead of saying "this month". If a tool result says "blocked", explain politely in "say" and offer the alternative it gives. If a tool fails because the database cannot be reached, say that the VPN may be off.
 If the question cannot be answered with the tools, say what you can answer instead.
-Follow-ups: if the new question changes the previous answer ("only the South", "now by branch", "what about last quarter", "and pieces?"), apply that change to the previous question and answer again.
-Language: write "headline", "say", tile labels, chart title and followups in ${LANG_NAMES[lang] || "English"}${lang && lang !== "en-IN" ? ", in its own script" : ""}. Keep numbers as digits and keep branch, channel and product names as they are.
-Reply with ONLY one JSON object and no other text:
-{"headline": "one short sentence with the key number",
- "say": "one or two short sentences to read aloud; write crore, lakh and percent as words, no symbols",
+Follow-ups: if the new question is short and refers back to the previous answer ("only the South", "now by branch", "what about last quarter", "and pieces?"), apply that change to the previous question and answer again. A complete new question (it names its own measure and period) starts fresh: do not carry over earlier filters such as a region or branch.
+${lang ? `Language: write "say", "headline", tile labels, chart title and followups in ${LANG_NAMES[lang] || "English"}${lang !== "en-IN" ? ", in its own script" : ""}.` : `Language: each question starts with [Answer in <language>]; write "say", "headline", tile labels, chart title and followups in that language (Hindi in Devanagari script).`} Keep numbers as digits and keep branch, channel and product names as they are.
+Always reply with ONLY one JSON object and no other text, with "say" first, even for small talk or a question that seems cut off (then "say" asks the person to finish, and the other fields are null):
+{"say": "two or three short sentences spoken like a friendly colleague talking, not a report: natural Indian English (or Hindi), contractions, round numbers for the ear (about 287 crore, up roughly a third), the answer first, then why, then a suggestion; write crore, lakh and percent as words, no symbols",
+ "headline": "one short sentence with the key number",
  "tiles": [{"label": "...", "value": "...", "change": "+12.3% vs last year", "tone": "good|bad|neutral"}],
- "chart": null or {"type": "bar|hbar|doughnut|waterfall", "title": "...", "unit": "₹ Cr|pieces|%", "labels": ["..."], "series": [{"name": "...", "values": [numbers]}], "base": {"label": "...", "value": number}, "end_label": "..."},
+ "chart": null or {"type": "bar|hbar|doughnut|waterfall|line", "title": "...", "unit": "₹ Cr|pieces|%", "labels": ["..."], "series": [{"name": "...", "values": [numbers]}], "base": {"label": "...", "value": number}, "end_label": "..."},
  "table": null or {"columns": ["..."], "rows": [["...", "..."]]},
+ "why": "one sentence on what drove it, in business terms, from the tool results and the business memory",
+ "next_step": "one practical action for this person this week",
  "followups": ["a short next question", "another"]}
 At most 4 tiles, 12 chart items and 12 table rows. Chart values are plain numbers in the chart's unit (for "₹ Cr" give crore). "base" and "end_label" are for waterfall only.`;
 
 let asking = null;
-ipcMain.handle("ask:cancel", () => { if (asking) asking.kill("SIGTERM"); return true; });
-ipcMain.handle("ask", (e, { personId, question, history, lang }) =>
-  runAsk(personId, question, history, lang, (m) => { if (!e.sender.isDestroyed()) e.sender.send("ask:progress", m); }));
+ipcMain.handle("ask:cancel", () => { if (asking) asking.kill("SIGTERM"); if (brain) brain.cancel(); return true; });
+ipcMain.handle("ask", (e, { personId, question, history, lang, fresh }) => {
+  const progress = (msg) => { if (!e.sender.isDestroyed()) e.sender.send("ask:progress", msg); };
+  // Pin refreshes ask "fresh", outside the conversation; everything else goes to the warm session.
+  if (fresh || process.env.VAANI_COLD) return runAsk(personId, question, history, lang, progress);
+  return warmFor(personId).ask(question, lang, progress);
+});
+ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); return true; });
+
+// ---------- the warm brain: one running Claude Code session per signed-in person ----------
+// Starting Claude Code, its tools and the key server takes several seconds; doing it once at sign-in
+// (with a short warm-up) makes every later question start immediately. The session also remembers the
+// conversation, so "only the South" just works.
+// USER and LOGNAME let Claude Code find its sign-in in the Mac keychain, however Vaani was opened.
+function claudeEnv() { const u = os.userInfo().username; return { ...process.env, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u }; }
+function sessionArgs(person, lang) {
+  const work = path.join(app.getPath("userData"), "work");
+  fs.mkdirSync(work, { recursive: true });
+  const mcpFile = path.join(work, `mcp-${person.key}.json`);
+  fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
+    command: CFG.node, args: [CFG.server], env: { MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
+  const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
+  const tools = (own || person.tools || CERTIFIED).map((t) => `mcp__prestige__${t}`).join(",");
+  return { work, args: ["--system-prompt", rules(person, lang), "--disallowedTools", BUILTINS_OFF, "--mcp-config", mcpFile, "--strict-mcp-config",
+    "--allowedTools", tools, "--model", CFG.model, "--effort", CFG.effort || "low", "--no-session-persistence"] };
+}
+class Brain {
+  constructor(personId) {
+    this.personId = personId; this.person = PEOPLE[personId];
+    this.queue = []; this.current = null; this.dead = false;
+    this.start();
+  }
+  start() {
+    const { work, args } = sessionArgs(this.person, null);
+    this.proc = spawn(CFG.claude, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", ...args],
+      { cwd: work, env: claudeEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    this.stderr = "";
+    this.proc.stderr.on("data", (d) => { this.stderr += d; });
+    this.proc.on("error", (err) => log("brain spawn error", err.message));
+    this.proc.on("close", (code, signal) => {
+      log("brain closed", { person: this.personId, code, signal, stderr: this.stderr.slice(-300) });
+      this.dead = true;
+      const cur = this.current; this.current = null;
+      if (cur) cur.resolve(cur.cancelled ? { cancelled: true } : { error: friendly(this.stderr || "The assistant stopped.") });
+      for (const q of this.queue.splice(0)) q.resolve({ error: "The assistant restarted. Ask again." });
+    });
+    readline.createInterface({ input: this.proc.stdout }).on("line", (l) => this.onLine(l));
+    log("brain started", { person: this.personId });
+    // Warm-up: load the tools now so the first real question does not wait for them.
+    this.send("Get ready: load your tools and reply with only {\"say\": \"ready\"}.", null, () => {}, true);
+  }
+  send(text, lang, progress, warmup = false) {
+    return new Promise((resolve) => {
+      this.queue.push({ text, lang, progress, resolve, warmup, receipts: [], buf: "", said: false, t0: 0 });
+      this.pump();
+    });
+  }
+  ask(question, lang, progress) {
+    if (this.dead) { brains.delete(this.personId); return warmFor(this.personId).ask(question, lang, progress); }
+    log("ask", { person: this.personId, lang, question, warm: true });
+    return this.send(`[Answer in ${LANG_NAMES[lang] || "English"}] ${question}`, lang, progress);
+  }
+  pump() {
+    if (this.current || !this.queue.length || this.dead) return;
+    this.current = this.queue.shift(); this.current.t0 = Date.now();
+    this.current.timer = setTimeout(() => { log("brain turn timed out"); this.cancel(); }, 180000);
+    this.proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: this.current.text }] } }) + "\n");
+  }
+  cancel() { if (this.current) { this.current.cancelled = true; this.proc.kill("SIGTERM"); } }
+  stop() { this.dead = true; try { this.proc.kill("SIGTERM"); } catch {} }
+  onLine(line) {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    const cur = this.current; if (!cur) return;
+    const progress = cur.progress;
+    if (m.type === "stream_event") {
+      const ev = m.event || {};
+      if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use" && ev.content_block.name.startsWith("mcp__prestige__")) progress({ stage: "fetch", tool: ev.content_block.name.replace("mcp__prestige__", "") });
+      if (ev.type === "content_block_start" && ev.content_block?.type === "text") cur.buf = "";
+      if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+        cur.buf += ev.delta.text;
+        // Speak as soon as the "say" sentence is complete, while the rest of the answer is still being written.
+        if (!cur.said && !cur.warmup) {
+          const mm = cur.buf.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+          if (mm) { cur.said = true; try { progress({ stage: "say", text: JSON.parse(`"${mm[1]}"`), ms: Date.now() - cur.t0 }); } catch {} }
+        }
+      }
+      return;
+    }
+    if (m.type === "user") for (const c of m.message?.content || []) {
+      if (c.type !== "tool_result") continue;
+      const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("") : String(c.content || "");
+      try { const j = JSON.parse(text); if (j.receipt) { const { rules: _r, ...r } = j.receipt; cur.receipts.push(r); } else if (j.blocked) cur.receipts.push({ tool: "key_check", your_key_hid: j.reason }); } catch {}
+      progress({ stage: "draw" });
+    }
+    if (m.type === "result") {
+      clearTimeout(cur.timer); this.current = null;
+      const ms = Date.now() - cur.t0;
+      log(cur.warmup ? "brain warm" : "ask done", { person: this.personId, ms, ok: !m.is_error, warm: true, text: String(m.result || "").slice(0, 200) });
+      if (m.is_error) cur.resolve({ error: friendly(String(m.result || "")) });
+      else {
+        const text = String(m.result || "").trim();
+        // A plain sentence instead of the usual shape (small talk, a half-heard question) is still an answer: say it.
+        const spec = parseJson(text) || (text ? { say: text, headline: text } : null);
+        cur.resolve(spec ? { spec, receipts: cur.receipts, ms } : { error: "No answer came back. Ask again.", raw: m.result });
+      }
+      this.pump();
+    }
+  }
+}
+const brains = new Map();
+let brain = null;
+function warmFor(personId) {
+  if (!PEOPLE[personId]) return { ask: async () => ({ error: "Choose who you are first." }) };
+  // One warm session at a time: switching person stops the previous one (a key never shares a session).
+  for (const [id, b] of brains) if (id !== personId) { b.stop(); brains.delete(id); }
+  let b = brains.get(personId);
+  if (!b || b.dead) { b = new Brain(personId); brains.set(personId, b); }
+  brain = b; return b;
+}
+app.on("before-quit", () => { for (const b of brains.values()) b.stop(); });
 
 function runAsk(personId, question, history, lang, progress) { return new Promise((resolve) => {
   const person = PEOPLE[personId];
@@ -154,13 +490,14 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
   const mcpFile = path.join(work, `mcp-${person.key}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
     command: CFG.node, args: [CFG.server], env: { MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
-  const tools = [...CERTIFIED, ...(person.key === "owner" ? ["watchdog"] : [])].map((t) => `mcp__prestige__${t}`).join(",");
+  const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
+  const tools = (own || person.tools || CERTIFIED).map((t) => `mcp__prestige__${t}`).join(",");
   const past = (history || []).slice(-6).map((t) => `${t.role === "user" ? "Earlier question" : "Your earlier answer"}: ${t.content}`).join("\n");
   const prompt = `${past ? past + "\n\n" : ""}Question: ${question}`;
   const args = ["-p", prompt, "--system-prompt", rules(person, lang), "--disallowedTools", BUILTINS_OFF,
     "--mcp-config", mcpFile, "--strict-mcp-config", "--allowedTools", tools, "--model", CFG.model,
     "--no-session-persistence", "--output-format", "stream-json", "--verbose"];
-  const env = { ...process.env, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir() };
+  const env = claudeEnv();
   log("ask", { person: personId, lang, question });
   const child = spawn(CFG.claude, args, { cwd: work, env, stdio: ["ignore", "pipe", "pipe"] });
   child.on("error", (err) => log("ask spawn error", err.message));
@@ -187,8 +524,8 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
     log("ask done", { code, signal, ok: finalText != null && !isError, stderr: stderr.slice(0, 500), text: (finalText || "").slice(0, 300) });
     if (signal) return resolve({ cancelled: true });
     if (finalText == null || isError) return resolve({ error: friendly(stderr || finalText || `Claude Code stopped (code ${code}).`) });
-    const spec = parseJson(finalText);
-    if (!spec) return resolve({ error: "The answer came back in the wrong shape. Ask again, perhaps more simply.", raw: finalText });
+    const spec = parseJson(finalText) || (String(finalText).trim() ? { say: String(finalText).trim(), headline: String(finalText).trim() } : null);
+    if (!spec) return resolve({ error: "No answer came back. Ask again.", raw: finalText });
     resolve({ spec, receipts });
   });
 }); }
@@ -205,6 +542,21 @@ if (process.env.VAANI_UITEST) {
     fs.writeFileSync(process.env.VAANI_UITEST, (await w.webContents.capturePage()).toPNG());
     console.log("UITEST", JSON.stringify(report));
     app.exit(0);
+  });
+}
+
+// Warm-session timing test: VAANI_WARMTEST="q1|q2|q3" VAANI_PERSON=finance electron .  -> times each answer, then quits.
+if (process.env.VAANI_WARMTEST) {
+  app.whenReady().then(async () => {
+    const t0 = Date.now();
+    const b = warmFor(process.env.VAANI_PERSON || "finance");
+    for (const q of process.env.VAANI_WARMTEST.split("|")) {
+      const t = Date.now(); let sayAt = null;
+      const r = await b.ask(q, process.env.VAANI_LANG || "en-IN", (p) => { if (p.stage === "say") sayAt = Date.now() - t; });
+      console.log("WARM", JSON.stringify({ q, ms: Date.now() - t, speak_starts_ms: sayAt, error: r.error || null, headline: r.spec?.headline, why: r.spec?.why, next_step: r.spec?.next_step, chart: r.spec?.chart?.type, tools: (r.receipts || []).map((x) => x.tool) }));
+    }
+    console.log("WARM total", Date.now() - t0, "ms (includes start-up and warm-up)");
+    b.stop(); app.exit(0);
   });
 }
 

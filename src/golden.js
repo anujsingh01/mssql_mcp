@@ -71,7 +71,10 @@ export async function dataAsOf() {
 
 /** Like-for-like windows. FY starts 1 April. End dates are exclusive. */
 export async function windows(period, asOfArg) {
-  const latest = await dataAsOf();
+  return windowsFrom(period, asOfArg, await dataAsOf());
+}
+/** The same windows, worked out from a known latest date (used by the local copy, with no database call). */
+export function windowsFrom(period, asOfArg, latest) {
   const asOf = asOfArg || latest;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new Error("as_of must look like 2026-11-08");
   if (asOf > latest) throw new Error(`as_of ${asOf} is after the latest data (${latest}).`);
@@ -127,6 +130,7 @@ export function scopeFilter(key, filters = {}, params) {
       list("regions", "b.Region", "the region");
       list("channels", CHANNEL, "the channels");
       list("segments", "p.Business_Segment", "the product segment");
+      list("reps", "s.TsoId", "rep code");
     }
     if (branch) { params.f_branch = branch; parts.push("b.[Branch Name] = @f_branch"); }
     if (region) { params.f_region = region; parts.push("b.Region = @f_region"); }
@@ -139,7 +143,7 @@ export function hiddenBy(key) {
   if (key.role === "owner") return "Nothing. Owner key.";
   if (key.role === "department") return "No sales rows. Free SQL, the watchdog and the audit log are owner-only.";
   if (key.role === "scoped") {
-    const parts = [["regions", "regions"], ["channels", "channels"], ["segments", "product segments"]]
+    const parts = [["regions", "regions"], ["channels", "channels"], ["segments", "product segments"], ["reps", "sales booked under rep codes"]]
       .filter(([f]) => (key[f] || []).length).map(([f, l]) => `${l} other than ${key[f].join(", ")}`);
     return `All ${parts.join("; ")}`;
   }

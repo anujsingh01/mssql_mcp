@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// The morning copy: pulls sales from SQL Server, already shaped by the golden rules, into a small local
+// database (data/local.sqlite), so questions answer in about a second and still work without the VPN.
+//   node scripts/sync-local.js           -> refresh (full copy the first time, then the last 2 months)
+//   node scripts/sync-local.js --full    -> rebuild everything
+// Prints one JSON line per step so the app can show progress.
+// "--info": print what the current copy holds, then stop (used by the app to show "data as of").
+if (process.argv.includes("--info")) {
+  process.removeAllListeners("warning");
+  const { DatabaseSync } = await import("node:sqlite");
+  const fsI = await import("node:fs"); const pathI = await import("node:path"); const { fileURLToPath: f2p } = await import("node:url");
+  const file = process.env.VAANI_LOCAL_DB || pathI.join(pathI.resolve(pathI.dirname(f2p(import.meta.url)), ".."), "data/local.sqlite");
+  if (!fsI.existsSync(file)) { console.log(JSON.stringify({ exists: false })); process.exit(0); }
+  const d = new DatabaseSync(file, { readOnly: true });
+  const m = Object.fromEntries(d.prepare("SELECT k, v FROM meta").all().map((r) => [r.k, r.v]));
+  console.log(JSON.stringify({ exists: true, ...m })); process.exit(0);
+}
+process.env.MSSQL_MAX_ROWS = "3000000";
+process.env.MSSQL_QUERY_TIMEOUT_SECONDS = process.env.MSSQL_QUERY_TIMEOUT_SECONDS || "600";
+process.removeAllListeners("warning");
+const path = await import("node:path");
+const fs = await import("node:fs");
+const { fileURLToPath } = await import("node:url");
+const { DatabaseSync } = await import("node:sqlite");
+const { runReadOnly } = await import("../src/db.js");
+const { KEPT, LINE } = await import("../src/golden.js");
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const FILE = process.env.VAANI_LOCAL_DB || path.join(root, "data/local.sqlite");
+const START = "2025-04-01"; // last financial year onwards: enough for year-on-year and 12-month customer history
+const say = (o) => console.log(JSON.stringify(o));
+const t0 = Date.now();
+
+fs.mkdirSync(path.dirname(FILE), { recursive: true });
+const tmp = FILE + ".building";
+const full = process.argv.includes("--full") || !fs.existsSync(FILE);
+if (full) { fs.rmSync(tmp, { force: true }); } else { fs.copyFileSync(FILE, tmp); }
+const db = new DatabaseSync(tmp);
+db.exec(`PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
+  CREATE TABLE IF NOT EXISTS fact (d INTEGER, b TEXT, c TEXT, p TEXT, t TEXT, o TEXT, q REAL, r REAL, rp REAL, np INTEGER);
+  CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);`);
+
+// Months to pull: everything on a full build, otherwise the last two months (late edits land there).
+const today = new Date(); const months = [];
+const first = full ? new Date(START + "T00:00:00Z") : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+for (let m = new Date(first); m <= today; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(m.toISOString().slice(0, 10));
+say({ step: "start", full, months: months.length, file: FILE });
+
+const ins = db.prepare("INSERT INTO fact VALUES (?,?,?,?,?,?,?,?,?,?)");
+for (const m of months) {
+  const from = m.replace(/-/g, "");
+  const next = new Date(m + "T00:00:00Z"); next.setUTCMonth(next.getUTCMonth() + 1);
+  const to = next.toISOString().slice(0, 10).replace(/-/g, "");
+  const t = Date.now();
+  const r = await runReadOnly(`
+    SELECT CONVERT(int, CONVERT(char(8), s.BillingDate, 112)) AS d, s.BranchCode AS b, s.CustomerCode AS c, s.ProductCode AS p, s.TsoId AS t, s.SalesOrg AS o,
+           SUM(${LINE.quantity}) AS q, SUM(${LINE.revenue}) AS r,
+           SUM(CASE WHEN s.SaleQuantity > 0 THEN ${LINE.revenue} ELSE 0 END) AS rp,
+           SUM(CASE WHEN s.SaleQuantity > 0 THEN 1 ELSE 0 END) AS np
+    FROM dbo.Sales_Transactions_Detail s
+    LEFT JOIN dbo.PB_Product_Master p ON p.Product_Code = s.ProductCode
+    WHERE s.BillingDate >= @f AND s.BillingDate < @t AND s.BillingDate <= GETDATE() AND ${KEPT}
+    GROUP BY CONVERT(int, CONVERT(char(8), s.BillingDate, 112)), s.BranchCode, s.CustomerCode, s.ProductCode, s.TsoId, s.SalesOrg`,
+    { params: { f: from, t: to }, maxRows: 3000000 });
+  db.exec("BEGIN");
+  db.prepare("DELETE FROM fact WHERE d >= ? AND d < ?").run(Number(from), Number(to));
+  for (const x of r.rows) ins.run(x.d, x.b, x.c, x.p, x.t, x.o, Number(x.q ?? 0), x.r == null ? null : Number(x.r), Number(x.rp ?? 0), x.np);
+  db.exec("COMMIT");
+  say({ step: "month", month: m.slice(0, 7), rows: r.rowCount, ms: Date.now() - t });
+}
+
+// Look-up lists: names, channels, segments and regions as they are today (like the live answers).
+const dims = {
+  product: ["SELECT Product_Code AS code, MAX(Product_Description_With_Code) AS name, MAX(Business_Segment) AS segment, MAX(Product_Category) AS category FROM dbo.PB_Product_Master GROUP BY Product_Code", "code TEXT PRIMARY KEY, name TEXT, segment TEXT, category TEXT"],
+  customer: ["SELECT CAST(BillToParty AS varchar(20)) AS code, MAX(BillToPartyName) AS name, MAX(Channel) AS channel, COUNT(*) AS n FROM dbo.PB_Customer_Master GROUP BY CAST(BillToParty AS varchar(20))", "code TEXT PRIMARY KEY, name TEXT, channel TEXT, n INTEGER"],
+  branch: ["SELECT [Branch Code] AS code, MAX([Branch Name]) AS name, MAX(Region) AS region, COUNT(*) AS n FROM dbo.[Branch (MIS)] GROUP BY [Branch Code]", "code TEXT PRIMARY KEY, name TEXT, region TEXT, n INTEGER"],
+};
+for (const [name, [sql, cols]] of Object.entries(dims)) {
+  const r = await runReadOnly(sql, { maxRows: 3000000 });
+  db.exec(`DROP TABLE IF EXISTS ${name}; CREATE TABLE ${name} (${cols});`);
+  const keys = cols.split(",").map((c) => c.trim().split(" ")[0]);
+  const st = db.prepare(`INSERT INTO ${name} VALUES (${keys.map(() => "?").join(",")})`);
+  db.exec("BEGIN"); for (const x of r.rows) st.run(...keys.map((k) => (x[k] == null ? null : typeof x[k] === "number" ? x[k] : String(x[k])))); db.exec("COMMIT");
+  const dup = keys.includes("n") ? db.prepare(`SELECT COUNT(*) AS k FROM ${name} WHERE n > 1`).get().k : 0;
+  say({ step: "list", name, rows: r.rowCount, codes_with_duplicates: dup });
+}
+
+// The joined view, and a small pre-summed table for questions that need no product, customer or rep detail.
+db.exec(`DROP VIEW IF EXISTS v;
+  CREATE VIEW v AS SELECT f.d, f.q, f.r, f.rp, f.np, f.o AS org, f.t AS tso, f.c AS customer_code, f.p AS product_code,
+    b.name AS branch, b.region AS region, COALESCE(NULLIF(cu.channel, ''), CASE WHEN f.o = 'EXP' THEN 'Exports' END) AS channel,
+    pr.segment AS segment, pr.category AS category, pr.name AS product, cu.name AS customer
+  FROM fact f LEFT JOIN branch b ON b.code = f.b LEFT JOIN customer cu ON cu.code = f.c LEFT JOIN product pr ON pr.code = f.p;
+  DROP TABLE IF EXISTS cube;
+  CREATE TABLE cube AS SELECT d, org, branch, region, channel, segment, category, SUM(q) AS q, SUM(r) AS r FROM v GROUP BY d, org, branch, region, channel, segment, category;
+  CREATE INDEX IF NOT EXISTS fact_d ON fact (d); CREATE INDEX IF NOT EXISTS fact_c ON fact (c, d); CREATE INDEX cube_d ON cube (d);`);
+const asOf = db.prepare("SELECT MAX(d) AS d FROM fact").get().d;
+const iso = (n) => `${String(n).slice(0, 4)}-${String(n).slice(4, 6)}-${String(n).slice(6, 8)}`;
+const setMeta = db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)");
+setMeta.run("synced_at", new Date().toISOString());
+setMeta.run("data_as_of", iso(asOf));
+setMeta.run("from", START);
+const counts = { fact: db.prepare("SELECT COUNT(*) AS n FROM fact").get().n, cube: db.prepare("SELECT COUNT(*) AS n FROM cube").get().n };
+db.close();
+fs.renameSync(tmp, FILE); // swap in the new copy only when it is complete
+say({ step: "done", data_as_of: iso(asOf), ...counts, mb: Math.round(fs.statSync(FILE).size / 1e6), seconds: Math.round((Date.now() - t0) / 1000) });
+process.exit(0);

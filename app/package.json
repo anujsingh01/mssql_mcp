@@ -9,7 +9,7 @@
     "start": "electron .",
     "configure": "node build/configure.js",
     "icon": "uv run --with pillow python build/make-icon.py",
-    "helper": "swiftc -O native/listen.swift -o native/vaani-listen",
+    "helper": "swiftc -O native/listen.swift -o native/vaani-listen && swiftc -O native/speak.swift -o native/vaani-speak",
     "package": "node build/package.js"
   },
   "dependencies": {

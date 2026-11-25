@@ -25,13 +25,16 @@
   <header class="top">
     <span class="brand"><img src="../build/vaani.png" alt="">Vaani</span>
     <span class="chip" id="personchip"></span>
+    <button class="datachip" id="datachip" title="Click to refresh the data copy">Data: checking…</button>
     <span class="sp"></span>
     <button class="ghost" id="homebtn">Home</button>
     <label class="ghost select">Language <select id="langsel" aria-label="Language you speak"></select></label>
-    <button class="ghost" id="meetbtn" aria-pressed="false">Meeting mode</button>
-    <button class="ghost" id="speakbtn" aria-pressed="true">Spoken answers: on</button>
-    <label class="ghost check"><input type="checkbox" id="autobrief" checked> Brief me at sign-in</label>
-    <button class="ghost" id="switchbtn">Switch person</button>
+    <button class="ghost" id="meetbtn" aria-pressed="false">Meeting</button>
+    <label class="ghost select">Voice <select id="voicesel" aria-label="Voice"><option value="female">Female</option><option value="male">Male</option></select></label>
+    <button class="ghost linkish" id="voicehint" hidden>Get better voices</button>
+    <button class="ghost" id="speakbtn" aria-pressed="true">Speak: on</button>
+    <button class="ghost" id="settingsbtn">Settings</button>
+    <button class="ghost" id="switchbtn">Switch</button>
   </header>
 
   <div class="grid">
@@ -40,8 +43,8 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       </button>
       <div class="vstack">
-        <div class="state" id="state">Hold Space and speak</div>
-        <p class="hint">Or tap the microphone, ask out loud, and tap again when you finish.</p>
+        <div class="state" id="state">Tap the microphone and just talk</div>
+        <p class="hint">Tap once and talk naturally. Vaani answers when you pause, then listens again. Say “thank you” or tap again to stop.</p>
         <div class="transcript" id="transcript" aria-live="polite"><span class="partial">Your words appear here.</span></div>
       </div>
       <ol class="steps" id="steps" hidden>
@@ -60,6 +63,39 @@
     </aside>
   </div>
   <div class="toast" id="toast" hidden role="status"></div>
+
+  <div class="overlay" id="settings" hidden>
+    <section class="panel" role="dialog" aria-label="Settings">
+      <div class="panelhead"><h2>Settings</h2><button class="ghost" id="closesettings">Close</button></div>
+
+      <div class="field">
+        <span class="eyebrow">Voice service</span>
+        <label class="radio"><input type="radio" name="provider" value="microsoft" id="pv-ms"> Microsoft (free, Neerja and Prabhat)</label>
+        <label class="radio"><input type="radio" name="provider" value="elevenlabs" id="pv-el"> ElevenLabs (most human, needs your key)</label>
+      </div>
+
+      <div class="field" id="elbox">
+        <span class="eyebrow">ElevenLabs key</span>
+        <div class="row"><input type="password" id="elkey" placeholder="Paste your ElevenLabs API key" autocomplete="off" spellcheck="false"><button class="ghost" id="savekey">Save key</button></div>
+        <p class="fine2" id="keystatus"></p>
+
+        <span class="eyebrow">Voices</span>
+        <div class="row"><label>Female <select id="elfemale"></select></label><button class="ghost" id="testfemale">Test</button></div>
+        <div class="row"><label>Male <select id="elmale"></select></label><button class="ghost" id="testmale">Test</button></div>
+        <div class="row"><label>Style <select id="elmodel">
+          <option value="eleven_flash_v2_5">Fast (quickest replies)</option>
+          <option value="eleven_multilingual_v2">Most natural (best for Hindi, a little slower)</option>
+        </select></label></div>
+        <p class="fine2">To get Indian voices: in ElevenLabs, open Voice Library, search “Indian”, and add the ones you like to My Voices. They appear here after you reopen Settings.</p>
+        <p class="fine2">With ElevenLabs on, the text Vaani speaks is sent to ElevenLabs.</p>
+      </div>
+
+      <div class="field">
+        <span class="eyebrow">Morning brief</span>
+        <label class="radio"><input type="checkbox" id="autobrief" checked> Play my brief when I sign in (once a day)</label>
+      </div>
+    </section>
+  </div>
 </main>
 </body>
 </html>

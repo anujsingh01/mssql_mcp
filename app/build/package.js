@@ -7,8 +7,8 @@ const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [out] = await packager({
   dir: appDir, out: path.join(appDir, "dist"), overwrite: true, name: "Vaani", platform: "darwin", arch: process.arch,
   icon: path.join(appDir, "build/vaani.icns"), appBundleId: "com.ttkprestige.vaani", appCategoryType: "public.app-category.business",
-  extraResource: [path.join(appDir, "native/vaani-listen")],
-  ignore: [/^\/dist/, /^\/native\/listen\.swift/, /^\/build\/(make-icon|configure|package)/],
+  extraResource: [path.join(appDir, "native/vaani-listen"), path.join(appDir, "native/vaani-speak")],
+  ignore: [/^\/dist/, /^\/native\//, /^\/build\/(make-icon|configure|package)/],
   extendInfo: {
     NSMicrophoneUsageDescription: "Vaani listens when you hold Space or tap the microphone, so you can ask questions out loud.",
     NSSpeechRecognitionUsageDescription: "Vaani turns your spoken question into text on this Mac.",

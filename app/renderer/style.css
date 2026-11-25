@@ -133,3 +133,25 @@ details.receipt summary{cursor:pointer;padding:8px 12px;font-family:var(--mono);
 .meeting .headline{font-size:40px}
 .meeting .tile .v{font-size:32px}
 .meeting .chartbox{height:440px}
+.linkish{color:var(--accent);border-style:dashed}
+.top .chip{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .chip{max-width:190px}
+.top{gap:8px}
+.ghost{padding:5px 9px}
+.datachip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:0;-webkit-app-region:no-drag;white-space:nowrap}
+.datachip.ok{background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
+.datachip.warn{background:color-mix(in srgb,var(--saffron) 22%,transparent);color:#8a5a00}
+.datachip.busy{background:var(--sunk);color:var(--muted)}
+.insight{display:flex;flex-direction:column;gap:6px;border-left:3px solid var(--mint);padding:4px 0 4px 12px;border-radius:0}
+.insight p{margin:0;max-width:75ch}.insight b{color:var(--ink)}
+.meeting .insight p{font-size:20px}
+.mic.convo{box-shadow:0 0 0 6px color-mix(in srgb,var(--mint) 35%,transparent)}
+.overlay{position:fixed;inset:0;background:rgba(10,12,30,.45);display:grid;place-items:center;z-index:30;padding:20px}
+.panel{background:var(--surface);border-radius:16px;padding:22px;width:min(560px,100%);max-height:90vh;overflow-y:auto;display:flex;flex-direction:column;gap:18px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.panelhead{display:flex;align-items:center;justify-content:space-between}.panelhead h2{margin:0;font-family:var(--display)}
+.field{display:flex;flex-direction:column;gap:8px}
+.field .row{display:flex;gap:8px;align-items:center}
+.field .row label{display:flex;gap:8px;align-items:center;flex:1;min-width:0}
+.field select,.field input[type=password]{flex:1;min-width:0;font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.radio{display:flex;gap:8px;align-items:center;font-size:14px}
+.fine2{font-size:12px;color:var(--muted);margin:0}

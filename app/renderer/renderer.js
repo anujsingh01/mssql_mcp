@@ -9,12 +9,15 @@ const store = {
 
 const SUGGEST = {
   owner: ["How are we doing this year?", "Run the watchdog.", "Which regions grew fastest this quarter?", "Which big customers went quiet?"],
-  finance: ["How is revenue doing this year compared with last year?", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
-  "sales-head": ["How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
-  "region-south": ["How is the South doing this year?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
+  finance: ["How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
+  "sales-head": ["How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
+  "region-south": ["How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
   "branch-chennai": ["How is my branch doing this year?", "Where does my branch rank?", "Which of my customers stopped buying?", "Show me Hyderabad's sales."],
   "channel-ecommerce": ["How is e-commerce doing this year?", "Which e-commerce customers are growing fastest?", "Which products sell most online this month?", "Show me ARD channel sales."],
   "segment-appliances": ["How are appliances doing this year?", "Which appliance categories drove growth this quarter?", "Top ten appliance products this month.", "Which branches sell the most appliances?"],
+  supply: ["How much finished stock do we hold, and how did it change this week?", "Which products are about to run out?", "Where is stock sitting too long?", "Which plants moved the most stock to other warehouses this month?"],
+  service: ["Which branches have the worst service score?", "Show the best service centres.", "How is Chennai doing on service?", "Which area managers have the most escalations?"],
+  "rep-2782": ["How are my sales this year?", "Who are my top customers this month?", "Which of my customers stopped buying?", "Show me another rep's customers."],
 };
 const BRIEF = {
   owner: "Give me my morning brief: revenue and pieces this month against last year, the biggest mover by channel, and anything the watchdog flags.",
@@ -24,9 +27,13 @@ const BRIEF = {
   "branch-chennai": "Give me my morning brief: my branch's pieces and revenue this month against last year, my rank, and my top customer who went quiet.",
   "channel-ecommerce": "Give me my morning brief: e-commerce revenue this month against last year and my fastest-growing customer.",
   "segment-appliances": "Give me my morning brief: appliance revenue this month against last year and the appliance category that moved most.",
+  supply: "Give me my morning brief: finished stock value today against last week, the three products closest to running out, and the plant holding the most stock.",
+  service: "Give me my morning brief: the three branches with the worst service score in the latest month and what pulls them down.",
+  "rep-2782": "Give me my morning brief: my sales this month against last year, my top customer this month, and the customers I should visit because they went quiet.",
 };
-const LABELS = { sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks" };
-const SAY_IT = { "en-IN": "Hold Space and speak", "hi-IN": "Space दबाकर बोलिए" };
+const LABELS = { sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
+  stock_summary: "stock on hand", stock_cover: "stock cover", internal_transfers: "transfers", service_scorecard: "service scorecard" };
+const SAY_IT = { "en-IN": "Tap the microphone and just talk", "hi-IN": "माइक दबाइए और बोलिए" };
 
 let person = null, busy = false, listening = false, buffer = "", chart = null;
 let speakOn = store.get("speakOn", true), lang = store.get("lang", "en-IN"), meeting = false, current = null;
@@ -45,6 +52,8 @@ window.vaani.people().then(({ people, coming }) => {
 });
 async function signIn(p) {
   person = p; turns.length = 0; current = null;
+  window.vaani.warm(p.id); // start this person's assistant now, so the first question is quick
+  window.vaani.prepareVoice(lang, gender); // record the instant replies in this voice
   $("signin").hidden = true; $("main").hidden = false;
   $("personchip").textContent = `${p.label} · ${p.scope}`;
   const t = $("try"); t.replaceChildren(el("span", "eyebrow", "Try saying"));
@@ -55,15 +64,82 @@ async function signIn(p) {
   const today = new Date().toISOString().slice(0, 10), seen = store.get("briefSeen", {});
   if ($("autobrief").checked && seen[p.id] !== today) { seen[p.id] = today; store.set("briefSeen", seen); setTimeout(playBrief, 600); }
 }
-function playBrief() { showTranscript("Morning brief", ""); ask(BRIEF[person.id], "Your morning brief"); }
+function playBrief() { showTranscript("Morning brief", ""); ask(BRIEF[person.id], "Your morning brief", { brief: true }); }
 $("briefbtn").onclick = playBrief;
 $("switchbtn").onclick = () => { stopSpeaking(); if (busy) window.vaani.cancel(); $("main").hidden = true; $("signin").hidden = false; };
 $("homebtn").onclick = () => showHome();
 $("speakbtn").onclick = () => { speakOn = !speakOn; store.set("speakOn", speakOn); paintSpeak(); if (!speakOn) stopSpeaking(); };
-function paintSpeak() { $("speakbtn").setAttribute("aria-pressed", String(speakOn)); $("speakbtn").textContent = `Spoken answers: ${speakOn ? "on" : "off"}`; }
+function paintSpeak() { $("speakbtn").setAttribute("aria-pressed", String(speakOn)); $("speakbtn").textContent = `Speak: ${speakOn ? "on" : "off"}`; }
 paintSpeak();
 $("autobrief").checked = store.get("autoBrief", true);
 $("autobrief").onchange = () => store.set("autoBrief", $("autobrief").checked);
+
+// ---------- data freshness: the morning copy ----------
+function paintData(i) {
+  const c = $("datachip");
+  if (i.state === "syncing") { c.className = "datachip busy"; c.textContent = i.step === "month" ? `Updating data… ${i.month}` : "Updating data…"; return; }
+  if (!i.exists) { c.className = "datachip warn"; c.textContent = "Data: live only"; return; }
+  const at = new Date(i.synced_at), today = new Date().toDateString() === at.toDateString();
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const old = Date.now() - at.getTime() > 20 * 3600 * 1000;
+  c.className = "datachip " + (old ? "warn" : "ok");
+  c.textContent = `Data: ${today ? `today ${time}` : at.toLocaleDateString([], { day: "numeric", month: "short" })}${i.syncing ? " · updating" : ""}`;
+  c.title = `Sales up to ${i.data_as_of}. Answers come from this copy in about a second, even without the VPN. Click to refresh now.`;
+  if (i.state === "failed" && i.error) toast(i.error);
+  if (i.state === "ready") toast("Data copy refreshed.");
+}
+window.vaani.onData(paintData);
+window.vaani.dataInfo().then(paintData);
+setInterval(() => window.vaani.dataInfo().then(paintData), 60 * 60 * 1000); // re-check every hour; refreshes when stale
+$("datachip").onclick = () => { window.vaani.dataRefresh(); paintData({ state: "syncing" }); };
+
+// ---------- Settings: voice service, ElevenLabs key and voices ----------
+async function openSettings() {
+  const s = await window.vaani.settings();
+  $("pv-ms").checked = s.provider !== "elevenlabs"; $("pv-el").checked = s.provider === "elevenlabs";
+  $("keystatus").textContent = s.hasKey ? "A key is saved, stored encrypted on this Mac. Paste a new one to replace it, or save an empty box to remove it." : "No key saved yet.";
+  $("elmodel").value = s.el.model || "eleven_flash_v2_5";
+  $("elkey").value = "";
+  await loadElVoices(s);
+  $("settings").hidden = false;
+}
+async function loadElVoices(s) {
+  s = s || await window.vaani.settings();
+  for (const id of ["elfemale", "elmale"]) $(id).replaceChildren(el("option", "", s.hasKey ? "Loading voices…" : "Save a key first"));
+  if (!s.hasKey) return;
+  const r = await window.vaani.elVoices();
+  if (r.error) { $("keystatus").textContent = r.error; return; }
+  for (const [id, g] of [["elfemale", "female"], ["elmale", "male"]]) {
+    const sel = $(id); sel.replaceChildren();
+    const sorted = [...r.voices].sort((a, b) => (b.gender === g) - (a.gender === g) || (b.accent.includes("indian")) - (a.accent.includes("indian")));
+    for (const v of sorted) { const o = el("option", "", `${v.name}${v.accent ? " · " + v.accent : ""}${v.gender ? " · " + v.gender : ""}`); o.value = v.id; sel.append(o); }
+    if (s.el[g]) sel.value = s.el[g];
+  }
+}
+async function saveVoiceChoice() {
+  await window.vaani.saveSettings({ provider: $("pv-el").checked ? "elevenlabs" : "microsoft", el: { female: $("elfemale").value || undefined, male: $("elmale").value || undefined, model: $("elmodel").value } });
+  window.vaani.prepareVoice(lang, gender); // re-record the instant replies in the new voice
+}
+$("settingsbtn").onclick = openSettings;
+$("closesettings").onclick = () => { $("settings").hidden = true; };
+$("settings").addEventListener("click", (e) => { if (e.target.id === "settings") $("settings").hidden = true; });
+for (const id of ["pv-ms", "pv-el", "elfemale", "elmale", "elmodel"]) $(id).addEventListener("change", async () => {
+  if (id === "pv-el" && !(await window.vaani.settings()).hasKey) { toast("Save your ElevenLabs key first."); $("pv-ms").checked = true; return; }
+  await saveVoiceChoice(); toast("Voice saved.");
+});
+$("savekey").onclick = async () => {
+  $("keystatus").textContent = "Checking the key with ElevenLabs…";
+  const r = await window.vaani.saveElKey($("elkey").value);
+  $("elkey").value = "";
+  if (!r.ok) { $("keystatus").textContent = r.error; return; }
+  $("keystatus").textContent = r.removed ? "Key removed. Vaani uses the Microsoft voices." : "Key saved and checked. It is stored encrypted on this Mac.";
+  if (!r.removed) { $("pv-el").checked = true; await loadElVoices(); await saveVoiceChoice(); }
+};
+for (const [btn, sel] of [["testfemale", "elfemale"], ["testmale", "elmale"]]) $(btn).onclick = async () => {
+  if (!$(sel).value) return toast("Save a key and pick a voice first.");
+  const r = await window.vaani.elTest($(sel).value, $("elmodel").value, lang);
+  if (!r.ok) toast(r.error);
+};
 
 // ---------- languages ----------
 window.vaani.languages().then((list) => {
@@ -72,14 +148,14 @@ window.vaani.languages().then((list) => {
   if (!list.some((l) => l.id === lang)) lang = list[0]?.id || "en-IN";
   sel.value = lang; setState(SAY_IT[lang] || SAY_IT["en-IN"]);
 });
-$("langsel").onchange = () => { lang = $("langsel").value; store.set("lang", lang); pickVoice(); setState(SAY_IT[lang] || SAY_IT["en-IN"]); };
+$("langsel").onchange = () => { lang = $("langsel").value; store.set("lang", lang); pickVoice(); window.vaani.prepareVoice(lang, gender); setState(SAY_IT[lang] || SAY_IT["en-IN"]); };
 
 // ---------- meeting mode ----------
 $("meetbtn").onclick = () => {
   meeting = !meeting;
   document.body.classList.toggle("meeting", meeting);
   $("meetbtn").setAttribute("aria-pressed", String(meeting));
-  $("meetbtn").textContent = meeting ? "Meeting mode: on" : "Meeting mode";
+  $("meetbtn").textContent = meeting ? "Meeting: on" : "Meeting";
   $("notes").hidden = !meeting;
   if (chart) chart.resize();
 };
@@ -94,26 +170,51 @@ $("copynotes").onclick = async () => {
   catch { toast("Could not copy the notes."); }
 };
 
-// ---------- voice in ----------
+// ---------- voice in: a hands-free conversation ----------
+// Tap the microphone once: Vaani listens, notices when you pause, answers, then listens again,
+// like talking to a person. Say "stop" or "thank you", tap the microphone, or stay silent to end.
+// Holding Space still works for one question at a time.
+let conversation = false, handsFree = store.get("handsFree", true), autoTurn = false;
+const BYE = /^(stop|bye|goodbye|thank you|thanks|that's all|that is all|बस|धन्यवाद|शुक्रिया)[.!\s]*$/i;
 window.vaani.onListen((m) => {
-  if (m.type === "ready") { listening = true; setMic("listening"); setState(lang === "hi-IN" ? "सुन रही हूँ…" : "Listening…"); }
+  if (m.type === "ready") { listening = true; setMic("listening"); setState(lang === "hi-IN" ? "सुन रही हूँ…" : conversation ? "Listening… just talk" : "Listening…"); }
   else if (m.type === "partial") showTranscript(m.text, "");
   else if (m.type === "final") { buffer = m.text || ""; showTranscript(buffer, ""); }
-  else if (m.type === "error") { setState("Voice problem"); showError(m.message); }
+  else if (m.type === "error") { setState("Voice problem"); showError(m.message); endConversation(); }
   else if (m.type === "ended") {
     listening = false; setMic(busy ? "working" : "idle");
-    if (buffer.trim()) ask(buffer); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]);
+    const said = buffer.trim();
+    if (!said) { if (conversation) endConversation("Tap the microphone to talk again."); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]); return; }
+    if (conversation && BYE.test(said)) { endConversation(); window.vaani.filler("bye", lang, gender); return; }
+    ask(said);
   }
 });
-function startListening() { if (listening || busy) return; stopSpeaking(); buffer = ""; showTranscript("", ""); setState("Opening the microphone…"); setMic("listening"); window.vaani.listenStart(lang); }
+function listen(auto) { if (listening || busy) return; stopSpeaking(); buffer = ""; showTranscript("", ""); setState("Opening the microphone…"); setMic("listening"); autoTurn = auto; window.vaani.listenStart(lang, auto); }
+function startListening() { listen(false); }
 function stopListening() { if (listening) { setState("Catching your last words…"); window.vaani.listenStop(); } }
-$("mic").onclick = () => { if (busy) { window.vaani.cancel(); return; } listening ? stopListening() : startListening(); };
+function startConversation() { conversation = true; $("mic").classList.add("convo"); listen(true); }
+function endConversation(msg) {
+  conversation = false; $("mic").classList.remove("convo");
+  if (listening) window.vaani.listenStop();
+  if (!busy) setState(msg || (SAY_IT[lang] || SAY_IT["en-IN"]));
+}
+$("mic").onclick = () => {
+  if (busy) { window.vaani.cancel(); endConversation(); return; }
+  if (conversation) { endConversation(); return; }
+  if (listening) { stopListening(); return; }
+  handsFree ? startConversation() : startListening();
+};
 let spaceDown = false;
-window.addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat && !$("main").hidden && !["INPUT", "SELECT"].includes(document.activeElement?.tagName)) { e.preventDefault(); spaceDown = true; startListening(); } });
+window.addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat && !$("main").hidden && !["INPUT", "SELECT"].includes(document.activeElement?.tagName)) { e.preventDefault(); spaceDown = true; endConversation(); startListening(); } });
 window.addEventListener("keyup", (e) => { if (e.code === "Space" && spaceDown) { e.preventDefault(); spaceDown = false; stopListening(); } });
 
 // ---------- asking ----------
+let spokeEarly = false, speech = Promise.resolve();
 window.vaani.onProgress((p) => {
+  if (p.stage === "say") { // the spoken sentence is ready before the chart: start talking now
+    if (speakOn && busy && !spokeEarly) { spokeEarly = true; step("speak", "Speaking…"); speech = speak(String(p.text)); }
+    return;
+  }
   if (p.stage === "fetch") step("fetch", `Fetching ${LABELS[p.tool] || "numbers"}…`);
   else if (p.stage === "draw") step("draw", "Drawing…");
   else if (p.stage === "think" && !document.querySelector('#steps li[data-k="fetch"].on, #steps li[data-k="fetch"].done')) step("think", "Understanding…");
@@ -124,35 +225,53 @@ function memoryOf(spec) {
 }
 async function ask(question, shownAs, opts = {}) {
   question = question.trim(); if (!question || busy) return null;
-  busy = true; setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
-  const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang);
+  busy = true; spokeEarly = !!opts.quiet; speech = Promise.resolve();
+  setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
+  // Say something at once ("Good morning, let me pull your brief…") instead of a silent wait.
+  if (speakOn && !opts.quiet) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender);
+  const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang, !!opts.fresh);
   busy = false; setMic("idle");
   if (res.cancelled) { setState("Stopped"); return null; }
-  if (res.error) { setState("Could not answer"); showError(res.error); return null; }
+  if (res.error) { setState("Could not answer"); showError(res.error); if (conversation) endConversation(); return null; }
   const entry = { question: shownAs || question, asked: question, spec: res.spec, receipts: res.receipts || [], at: Date.now() };
   if (opts.quiet) return entry;
   turns.push({ role: "user", content: question }, { role: "assistant", content: memoryOf(res.spec) });
   while (turns.length > 8) turns.shift();
   render(entry); addHistory(entry); if (meeting) addNote(entry);
-  if (speakOn && res.spec.say) { step("speak", "Speaking…"); await speak(String(res.spec.say)); }
+  if (speakOn && res.spec.say && !spokeEarly) { step("speak", "Speaking…"); speech = speak(String(res.spec.say)); }
+  await speech;
   finishSteps(); setState(SAY_IT[lang] || SAY_IT["en-IN"]);
+  // In a conversation, listen again once Vaani has finished talking (a short gap so it does not hear itself).
+  if (conversation) setTimeout(() => { if (conversation && !busy && !listening) listen(true); }, 350);
   return entry;
 }
 
 // ---------- voice out ----------
-let voice = null;
-function pickVoice() {
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find((v) => v.lang === lang) || vs.find((v) => v.lang.startsWith(lang.slice(0, 2))) || vs.find((v) => v.lang === "en-IN") || vs.find((v) => v.lang.startsWith("en")) || null;
+// Apple voices come in three qualities. Vaani picks the best installed voice for the language and the
+// chosen gender, so downloading a Premium voice makes Vaani sound better with no other change.
+const QUALITY = { premium: 3, enhanced: 2, basic: 1 };
+let voices = [], gender = store.get("gender", "female");
+function bestVoice() {
+  const byQ = (a, b) => (QUALITY[b.quality] || 0) - (QUALITY[a.quality] || 0);
+  const inLang = voices.filter((v) => v.lang === lang).sort(byQ);
+  return inLang.find((v) => v.gender === gender) || inLang[0] || voices.filter((v) => v.lang === "en-IN").sort(byQ)[0] || null;
 }
-speechSynthesis.onvoiceschanged = pickVoice; pickVoice();
-function speak(text) {
-  return new Promise((done) => {
-    const u = new SpeechSynthesisUtterance(text); if (voice) { u.voice = voice; u.lang = voice.lang; } u.rate = 1.02;
-    u.onend = done; u.onerror = done; speechSynthesis.speak(u);
-  });
+function paintVoice() {
+  const v = bestVoice();
+  $("voicesel").value = gender;
+  const good = v && v.quality !== "basic" && v.gender === gender && v.lang === lang;
+  $("voicehint").hidden = true; // natural Microsoft voices are used; the Mac voice is only the offline fallback
+  $("voicehint").textContent = "Get better voices";
+  $("voicehint").title = v ? `Now using ${v.name} (${v.quality})${v.gender !== gender ? `. No ${gender} voice for this language is installed yet.` : ""}` : "No Indian voice installed";
 }
-function stopSpeaking() { speechSynthesis.cancel(); }
+async function loadVoices() { voices = await window.vaani.voices(); paintVoice(); }
+loadVoices();
+window.addEventListener("focus", loadVoices); // picks up voices downloaded while Vaani was open
+$("voicesel").onchange = () => { gender = $("voicesel").value; store.set("gender", gender); paintVoice(); window.vaani.prepareVoice(lang, gender); speak(lang === "hi-IN" ? "नमस्ते, मैं वाणी हूँ। आज के आंकड़े सुनने के लिए तैयार हूँ।" : "Hello, I am Vaani. Ask me anything about today's numbers."); };
+$("voicehint").onclick = () => { window.vaani.voiceSettings(); toast("In System Settings, open System voice, then Manage Voices. Under English (India) and Hindi, download the voices marked Premium or Enhanced."); };
+function pickVoice() { paintVoice(); }
+async function speak(text) { const v = bestVoice(); await window.vaani.speak(text, gender, lang, v?.id); }
+function stopSpeaking() { window.vaani.speakStop(); }
 
 // ---------- home wall: pinned answers ----------
 async function showHome() {
@@ -245,6 +364,12 @@ function render(entry) {
     }
     card.append(tiles);
   }
+  if (spec.why || spec.next_step) {
+    const box = el("div", "insight");
+    if (spec.why) { const w = el("p", "why"); w.append(el("b", "", "Why: "), document.createTextNode(spec.why)); box.append(w); }
+    if (spec.next_step) { const n = el("p", "next"); n.append(el("b", "", "Do next: "), document.createTextNode(spec.next_step)); box.append(n); }
+    card.append(box);
+  }
   board.append(card);
   if (chart) { chart.destroy(); chart = null; }
   if (spec.chart && Array.isArray(spec.chart.labels) && spec.chart.labels.length) {
@@ -309,6 +434,9 @@ function drawChart(canvas, spec) {
     const vals = series[0]?.values?.map(num) || [];
     data = { labels: spec.labels.slice(0, 6), datasets: [{ data: vals.slice(0, 6), backgroundColor: [S[0], S[1], S[2], css("--muted"), css("--accent"), css("--line")], borderColor: css("--surface"), borderWidth: 2 }] };
     options = { ...base, scales: {}, plugins: { ...base.plugins, legend: { display: true, position: "right", labels: { color: ink, boxWidth: 12 } } } };
+  } else if (type === "line") {
+    data = { labels: spec.labels.slice(0, 24), datasets: series.map((s, i) => ({ label: s.name || "", data: (s.values || []).slice(0, 24).map((v) => (v == null ? null : num(v))), borderColor: S[i], backgroundColor: S[i], borderWidth: 2, pointRadius: 3, tension: 0.25, spanGaps: true })) };
+    options = { ...base };
   } else {
     const horizontal = type === "hbar";
     data = { labels: spec.labels.slice(0, 12), datasets: series.map((s, i) => ({ label: s.name || "", data: (s.values || []).slice(0, 12).map(num), backgroundColor: S[i], borderRadius: 4, borderSkipped: false, maxBarThickness: 36 })) };
