@@ -71,7 +71,9 @@ for (const m of months) {
 
 // Look-up lists: names, channels, segments and regions as they are today (like the live answers).
 const dims = {
-  product: ["SELECT Product_Code AS code, MAX(Product_Description_With_Code) AS name, MAX(Business_Segment) AS segment, MAX(Product_Category) AS category FROM dbo.PB_Product_Master GROUP BY Product_Code", "code TEXT PRIMARY KEY, name TEXT, segment TEXT, category TEXT"],
+  product: ["SELECT Product_Code AS code, MAX(Product_Description_With_Code) AS name, MAX(Business_Segment) AS segment, MAX(Product_Category) AS category, MAX(Budget_Category) AS bcat FROM dbo.PB_Product_Master GROUP BY Product_Code", "code TEXT PRIMARY KEY, name TEXT, segment TEXT, category TEXT, bcat TEXT"],
+  // Planning targets (SalesTargetsFY27): by sales office (= branch code), channel number, budget category and month.
+  target: ["SELECT Year * 100 + Month AS ym, Sales_Office AS office, CAST(Channel AS varchar(5)) AS channel, Division AS division, Budget_Category AS bcat, SUM(CAST(Quantity AS bigint)) AS qty, SUM(Value) AS value, COUNT(*) AS n FROM dbo.SalesTargetsFY27 GROUP BY Year * 100 + Month, Sales_Office, Channel, Division, Budget_Category", "ym INTEGER, office TEXT, channel TEXT, division TEXT, bcat TEXT, qty REAL, value REAL, n INTEGER"],
   customer: ["SELECT CAST(BillToParty AS varchar(20)) AS code, MAX(BillToPartyName) AS name, MAX(Channel) AS channel, COUNT(*) AS n FROM dbo.PB_Customer_Master GROUP BY CAST(BillToParty AS varchar(20))", "code TEXT PRIMARY KEY, name TEXT, channel TEXT, n INTEGER"],
   branch: ["SELECT [Branch Code] AS code, MAX([Branch Name]) AS name, MAX(Region) AS region, COUNT(*) AS n FROM dbo.[Branch (MIS)] GROUP BY [Branch Code]", "code TEXT PRIMARY KEY, name TEXT, region TEXT, n INTEGER"],
 };
@@ -81,7 +83,7 @@ for (const [name, [sql, cols]] of Object.entries(dims)) {
   const keys = cols.split(",").map((c) => c.trim().split(" ")[0]);
   const st = db.prepare(`INSERT INTO ${name} VALUES (${keys.map(() => "?").join(",")})`);
   db.exec("BEGIN"); for (const x of r.rows) st.run(...keys.map((k) => (x[k] == null ? null : typeof x[k] === "number" ? x[k] : String(x[k])))); db.exec("COMMIT");
-  const dup = keys.includes("n") ? db.prepare(`SELECT COUNT(*) AS k FROM ${name} WHERE n > 1`).get().k : 0;
+  const dup = keys.includes("n") && name !== "target" ? db.prepare(`SELECT COUNT(*) AS k FROM ${name} WHERE n > 1`).get().k : 0;
   say({ step: "list", name, rows: r.rowCount, codes_with_duplicates: dup });
 }
 
@@ -89,7 +91,7 @@ for (const [name, [sql, cols]] of Object.entries(dims)) {
 db.exec(`DROP VIEW IF EXISTS v;
   CREATE VIEW v AS SELECT f.d, f.q, f.r, f.rp, f.np, f.o AS org, f.t AS tso, f.c AS customer_code, f.p AS product_code,
     b.name AS branch, b.region AS region, COALESCE(NULLIF(cu.channel, ''), CASE WHEN f.o = 'EXP' THEN 'Exports' END) AS channel,
-    pr.segment AS segment, pr.category AS category, pr.name AS product, cu.name AS customer
+    pr.segment AS segment, pr.category AS category, pr.bcat AS bcat, pr.name AS product, cu.name AS customer
   FROM fact f LEFT JOIN branch b ON b.code = f.b LEFT JOIN customer cu ON cu.code = f.c LEFT JOIN product pr ON pr.code = f.p;
   DROP TABLE IF EXISTS cube;
   CREATE TABLE cube AS SELECT d, org, branch, region, channel, segment, category, SUM(q) AS q, SUM(r) AS r FROM v GROUP BY d, org, branch, region, channel, segment, category;

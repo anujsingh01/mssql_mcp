@@ -26,10 +26,10 @@ const PEOPLE = {
 };
 // Roles whose data is not verified yet: shown on the sign-in screen, not usable.
 const COMING = [
-  { label: "Live service tickets", why: "The ticket table stopped updating in March 2024; IT needs to fix the nightly load" },
-  { label: "Sales targets", why: "Target figures exist but are not yet checked against the official target sheet" },
+  { label: "Live service tickets", why: "No current tickets reach the database; IT needs to load the nightly ticket files" },
+  { label: "Channel targets", why: "TTK needs to say which channel number in the target table is which channel" },
 ];
-const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast"];
+const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress"];
 const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task"];
 // The business memory: plain-language facts about the company, read fresh each time a session starts.
 const CONTEXT_FILE = path.join(path.dirname(CFG.server), "../config/business-context.md");
@@ -379,6 +379,7 @@ Choose the visual that fits:
 - shares of a total (up to 6 slices): "doughnut"
 - a trend over months: "line" with two series named "This year" and "Last year"
 - a month-end forecast: tiles (so far, forecast, last year's full month), chart null
+- progress against target: tiles (target, achieved, achievement %, needed per day), chart null or a "bar" of target against achieved; say in one short phrase that these are planning targets about 1% different from the dashboard
 Tasks: tasks live in Voice to Tick (speech may hear it as "voice system", "voice to take", "voice tick" or "the system"; these all mean Voice to Tick, never a person). To assign work, use find_people, then create_task (one task per case). If more than one person matches a name, ask one short question ("Ravi Kumar or Ravi Shankar?") and create nothing yet. If the user asks who should do it, use find_people with a job or department word (for example "data", "master data", "finance") and suggest those people. If the user does not know who, or says to just put it in Voice to Tick, create the task without an owner and say it is waiting on the board for someone to pick an owner. Never refuse because a name is missing. Turn "Friday", "tomorrow" or "next week" into a date using today's date given with the question. "Those two", "both cases" and similar mean the items in your previous answer. Put the branch, dealer and the figures you found into the task detail. Say a task is created only after create_task returns its id. For "what is left" or "what is pending", use find_tasks. If the task tools say Voice to Tick is not connected, say so and suggest signing in under Settings.
 Think like an analyst: when the numbers move, check what drove them (another tool call is fine) before answering, and connect it to the business memory (for example the Diwali shift).
 If a receipt carries a "warning", mention it briefly in "say". If the data is from a past month (for example a monthly scorecard), name that month in the headline instead of saying "this month". If a tool result says "blocked", explain politely in "say" and offer the alternative it gives. If a tool fails because the database cannot be reached, say that the VPN may be off.

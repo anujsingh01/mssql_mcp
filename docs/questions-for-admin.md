@@ -4,7 +4,8 @@ We have read-only access to the Bi_Data database. That was enough to check the d
 
 ## A. Files and answers (needed now, for testing)
 
-1. **The sales target Excel.** The Power BI dashboard reads targets from an Excel file on SharePoint. Please share it with ai.admin@ttkprestige.com, or send its name and location. This unlocks "how far am I from target?"
+1. **The sales target Excel.** The Power BI dashboard reads targets from an Excel file on SharePoint that ai.admin@ttkprestige.com cannot see. Vaani now uses the database table SalesTargetsFY27, which is about 1% different (₹1,936 Cr against ₹1,914 Cr for April to November). Please share the Excel, or confirm which one is official.
+1b. **Which channel is which number in the target table.** SalesTargetsFY27 lists channels as numbers 1 to 20 (for example channel 2 has ₹1,060 Cr and channel 10 has ₹535 Cr). The sales data uses names (ARD, PSK, E-Comm B2C, ...). Until someone maps one to the other, Vaani cannot give channel targets.
 2. **The budget Excel.** Same as above. This unlocks "actual against budget".
 3. **The Power BI file (.pbix) or its dataflows.** So every Vaani number follows exactly the same formulas as the dashboard.
 4. **The full list of sales reps.** Rep code, name, branch and manager. Today only 323 of 696 rep codes have names.
@@ -14,7 +15,7 @@ We have read-only access to the Bi_Data database. That was enough to check the d
 
 ## B. Things that are broken
 
-8. **The service ticket table stopped updating in March 2024.** Ticket files still arrive every night (the upload log shows them up to today), but CRM_TICKET_DATA is not filled. Can it be fixed? Then Vaani can show live complaints.
+8. **No current service tickets reach the database.** CRM_TICKET_DATA stopped in March 2024 and VCARE_TICKET_DETAILS in March 2024; CRM_SALES_DATA (service invoices) stops in December 2024. Yet ticket files (CRM_TICKET_DTL_yyyymmdd_hhmmss.csv) are logged in SERVICETKT_UPLOAD_LOG every night up to today. Where do those files go, and can they be loaded into a table (with ticket number, status, product, branch or city, created and closed dates, promised date and owner)? Then Vaani can answer "which complaints are open and who owns them".
 9. **The monthly service scorecard stops at June 2026.** Is a newer month coming?
 
 ## C. Decisions for Finance (not IT)

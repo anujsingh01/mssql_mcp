@@ -34,6 +34,17 @@ export function registerInsight(server, key) {
       receipt: rcpt(key, "sales_trend", info, { compared_with: "Same month last year" }) };
   }));
 
+  server.registerTool("target_progress", {
+    title: "Progress against target",
+    description: "Target against actual for this month, quarter, year so far or the whole financial year: the target, the target up to today, what is achieved, the achievement %, what is still needed and how much is needed per remaining day. Optional branch, region or budget category (e.g. MIXER GRINDER, COOKWARE). Domestic sales. Always mention the label: these are planning targets about 1% different from the dashboard.",
+    inputSchema: { measure, period: z.enum(["MTD", "QTD", "YTD", "FY"]).default("MTD").describe("MTD this month, QTD this quarter, YTD this financial year so far, FY the whole financial year"),
+      branch: filters.branch, region: filters.region, channel: filters.channel, category: z.string().optional().describe("Budget category, e.g. MIXER GRINDER, COOKWARE, GAS STOVES") },
+  }, audited(key, "target_progress", async ({ measure, period, category, ...f }) => {
+    const info = needCopy();
+    return { answer: local.targetProgress(key, f, measure, period, info.data_as_of, category),
+      receipt: rcpt(key, "target_progress", info, { compared_with: "Planning targets (SalesTargetsFY27), about 1% different from the dashboard" }) };
+  }));
+
   server.registerTool("month_end_forecast", {
     title: "Month-end forecast",
     description: "Where this month is likely to land, from the pace so far: last year's month-end pattern scaled to this year's pace, plus a simple daily run-rate, against last year's full month.",

@@ -29,7 +29,8 @@ This is the business memory Vaani reads before every answer. Edit it in plain wo
 
 ## Known open questions (say them when relevant, do not hide them)
 - Dropping ZCR3 credit notes makes this year's revenue about ₹10.6 crore higher. Finance has not yet confirmed this rule.
-- Sales targets exist in the database but have not been checked against the official target sheet, so Vaani does not quote targets yet.
+- Sales targets come from the database table SalesTargetsFY27 (planning targets). For April to November they total ₹1,936 crore, about 1% more than the dashboard's ₹1,914 crore, because the dashboard reads an Excel file Vaani cannot see. Say this briefly whenever a target is quoted. Targets are by branch, product budget category and month; channel targets need TTK to say which channel number is which.
+- The company is well ahead of its planning target this year (about 127% to date), so "needed per day" for the year is zero; this month's target is the useful one.
 - The service ticket feed stopped updating in March 2024; only the monthly service scorecard is current (latest month June 2026).
 - Only 323 of 696 rep codes have names in the sales-force list.
 

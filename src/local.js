@@ -165,3 +165,65 @@ export function forecast(key, f, measure, asOf) {
     note: "Two estimates: last year's end-of-month pattern scaled to this year's pace, and a flat daily run-rate. Festive dates (Diwali) can make either one off; the business memory says when.",
   };
 }
+
+// ---------- targets (planning targets from SalesTargetsFY27, held in the copy) ----------
+/** Progress against target for a period, with what is still needed per day. Domestic sales only. */
+export function targetProgress(key, f, measure, period, asOf, category) {
+  const d = open();
+  if ((key.role === "scoped" && (key.reps || []).length) ) throw new Blocked("There are no targets per sales rep in the data yet.", "Ask about your sales against last year instead.");
+  if ((key.role === "scoped" && (key.channels || []).length) || f.channel) throw new Blocked("Targets are kept by channel number, and nobody has yet told Vaani which number is which channel.", "Ask about your channel's sales against last year instead.");
+  // Which sales offices (branch codes) the key and the request cover.
+  const branchRows = d.prepare("SELECT code, name, region FROM branch").all();
+  let offices = null;
+  const s = scope(key, { branch: f.branch, region: f.region }, true); // also runs the key's blocks
+  if (key.role === "branch") offices = branchRows.filter((b) => key.branches.map((x) => x.toLowerCase()).includes(String(b.name).toLowerCase())).map((b) => b.code);
+  if (key.role === "scoped" && (key.regions || []).length) offices = branchRows.filter((b) => key.regions.includes(b.region)).map((b) => b.code);
+  if (f.branch) offices = (offices || branchRows.map((b) => b.code)).filter((c) => branchRows.find((b) => b.code === c && b.name.toLowerCase() === f.branch.toLowerCase()));
+  if (f.region) offices = (offices || branchRows.map((b) => b.code)).filter((c) => branchRows.find((b) => b.code === c && b.region === f.region));
+  // Product categories: a named budget category, or the categories that belong to the key's segment.
+  let cats = category ? [category.toUpperCase()] : null;
+  if (key.role === "scoped" && (key.segments || []).length) {
+    const segCats = d.prepare(`SELECT bcat FROM (SELECT bcat, segment, COUNT(*) n, ROW_NUMBER() OVER (PARTITION BY bcat ORDER BY COUNT(*) DESC) rk FROM product WHERE bcat IS NOT NULL AND bcat <> '' GROUP BY bcat, segment) WHERE rk = 1 AND segment IN (${key.segments.map(() => "?").join(",")})`).all(...key.segments).map((x) => x.bcat);
+    cats = cats ? cats.filter((c) => segCats.includes(c)) : segCats;
+  }
+  // The period's months (financial year from April) and how much of the current month has gone.
+  const [y, m, day] = asOf.split("-").map(Number);
+  const fyStart = m >= 4 ? y : y - 1;
+  const months = [];
+  const addMonths = (fromY, fromM, count) => { for (let i = 0; i < count; i++) { const mm = ((fromM - 1 + i) % 12) + 1, yy = fromY + Math.floor((fromM - 1 + i) / 12); months.push(yy * 100 + mm); } };
+  if (period === "MTD") addMonths(y, m, 1);
+  else if (period === "QTD") addMonths(y, m - ((m - 1) % 3), ((m - 1) % 3) + 1);
+  else if (period === "YTD") addMonths(fyStart, 4, ((m - 4 + 12) % 12) + 1);
+  else addMonths(fyStart, 4, 12); // FY
+  const cur = y * 100 + m, daysIn = new Date(Date.UTC(y, m, 0)).getUTCDate(), share = day / daysIn;
+  const tCol = measure === "revenue" ? "value" : "qty";
+  const tWhere = (list) => `ym IN (${list.map(() => "?").join(",")})${offices ? ` AND office IN (${offices.map(() => "?").join(",") || "''"})` : ""}${cats ? ` AND bcat IN (${cats.map(() => "?").join(",") || "''"})` : ""}`;
+  const tArgs = (list) => [...list, ...(offices || []), ...(cats || [])];
+  const tSum = (list) => (list.length ? d.prepare(`SELECT SUM(${tCol}) AS v FROM target WHERE ${tWhere(list)}`).get(...tArgs(list)).v || 0 : 0);
+  const past = months.filter((x) => x < cur), future = months.filter((x) => x > cur), hasCur = months.includes(cur);
+  const curTarget = hasCur ? tSum([cur]) : 0;
+  const fullTarget = tSum(months);
+  const toDateTarget = tSum(past) + curTarget * share;
+  // Achieved so far in the period: domestic sales under the golden rules, with the key's filter.
+  const mCol = measure === "revenue" ? "r" : "q";
+  const start = months[0] * 100 + 1, end = Number(asOf.replace(/-/g, ""));
+  const catWhere = cats ? ` AND bcat IN (${cats.map(() => "?").join(",") || "''"})` : "";
+  const actual = (from, to) => d.prepare(`SELECT SUM(${mCol}) AS v FROM v WHERE d >= ? AND d <= ? AND org = 'DOM'${s.where}${catWhere}`).get(from, to, ...s.args, ...(cats || [])).v || 0;
+  const achieved = actual(start, end);
+  const curAchieved = hasCur ? actual(cur * 100 + 1, end) : 0;
+  const lastDay = (ym) => new Date(Date.UTC(Math.floor(ym / 100), ym % 100, 0)).getUTCDate();
+  const periodEnd = months.at(-1); const daysLeft = Math.max(0, Math.round((Date.UTC(Math.floor(periodEnd / 100), (periodEnd % 100) - 1, lastDay(periodEnd)) - Date.UTC(y, m - 1, day)) / 86400000));
+  const curDaysLeft = daysIn - day;
+  const fmt = measure === "revenue" ? (v) => ({ rupees: round(v), crore: crore(v) }) : (v) => round(v);
+  const pct = (a, b) => (b ? round((a / b) * 100, 1) : null);
+  return {
+    period, months: months.map((x) => `${String(x).slice(0, 4)}-${String(x).slice(4)}`), measure: measure === "revenue" ? "domestic revenue (rupees)" : "domestic pieces",
+    scope: { offices: offices ? offices.length : "all", categories: cats || "all" },
+    target_for_whole_period: fmt(fullTarget), target_up_to_today: fmt(toDateTarget), achieved: fmt(achieved),
+    achievement_vs_target_to_date_pct: pct(achieved, toDateTarget), achievement_vs_whole_period_pct: pct(achieved, fullTarget),
+    still_needed_for_period: fmt(Math.max(0, fullTarget - achieved)), days_left_in_period: daysLeft,
+    needed_per_day: daysLeft ? fmt(Math.max(0, fullTarget - achieved) / daysLeft) : null,
+    this_month: hasCur ? { target: fmt(curTarget), achieved: fmt(curAchieved), achievement_pct: pct(curAchieved, curTarget), days_left: curDaysLeft, needed_per_day: curDaysLeft ? fmt(Math.max(0, curTarget - curAchieved) / curDaysLeft) : null } : null,
+    label: "Planning targets from the database table SalesTargetsFY27. They are about 1% different from the dashboard's targets (₹1,936 Cr against ₹1,914 Cr for April to November), because the dashboard reads an Excel file Vaani cannot see yet.",
+  };
+}

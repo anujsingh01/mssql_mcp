@@ -9,10 +9,10 @@ const store = {
 
 const SUGGEST = {
   owner: ["How are we doing this year?", "Run the watchdog.", "Which regions grew fastest this quarter?", "Which big customers went quiet?"],
-  finance: ["How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
-  "sales-head": ["How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
-  "region-south": ["How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
-  "branch-chennai": ["Which of my customers stopped buying?", "Give Ravi the two biggest ones to check by Friday.", "What is left on Ravi's cases?", "How is my branch doing this year?", "Show me Hyderabad's sales."],
+  finance: ["How far are we from this month's revenue target?", "How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
+  "sales-head": ["Which branches are behind target this month?", "How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
+  "region-south": ["Is the South on target this month?", "How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
+  "branch-chennai": ["How much do I need per day to hit this month's target?", "Which of my customers stopped buying?", "Give Ravi the two biggest ones to check by Friday.", "What is left on Ravi's cases?", "How is my branch doing this year?", "Show me Hyderabad's sales."],
   "channel-ecommerce": ["How is e-commerce doing this year?", "Which e-commerce customers are growing fastest?", "Which products sell most online this month?", "Show me ARD channel sales."],
   "segment-appliances": ["How are appliances doing this year?", "Which appliance categories drove growth this quarter?", "Top ten appliance products this month.", "Which branches sell the most appliances?"],
   supply: ["How much finished stock do we hold, and how did it change this week?", "Which products are about to run out?", "Where is stock sitting too long?", "Which plants moved the most stock to other warehouses this month?"],
@@ -31,7 +31,7 @@ const BRIEF = {
   service: "Give me my morning brief: the three branches with the worst service score in the latest month and what pulls them down.",
   "rep-2782": "Give me my morning brief: my sales this month against last year, my top customer this month, and the customers I should visit because they went quiet.",
 };
-const LABELS = { sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
+const LABELS = { target_progress: "target progress", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
   stock_summary: "stock on hand", stock_cover: "stock cover", internal_transfers: "transfers", service_scorecard: "service scorecard" };
 const SAY_IT = { "en-IN": "Tap the microphone and just talk", "hi-IN": "माइक दबाइए और बोलिए" };
 
