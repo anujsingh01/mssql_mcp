@@ -60,35 +60,38 @@ export function registerTasks(server, key) {
 
   tool("find_people", {
     title: "Find people in Voice to Tick",
-    description: "Finds people on the Voice to Tick board by (part of) their name, to pick the right owner for a task. If more than one person matches, ask the user which one before creating anything.",
-    inputSchema: { name: z.string().min(1).describe("A name or part of one, e.g. Ravi") },
+    description: "Finds people on the Voice to Tick board by name, or by job title or department (e.g. 'data', 'master data', 'finance', 'sales'), to pick or suggest an owner for a task. If more than one person matches a name, ask the user which one before creating anything.",
+    inputSchema: { name: z.string().min(1).describe("A name, or a job or department word, e.g. Ravi or master data") },
   }, async ({ name }) => {
     const { people } = await board();
     const n = norm(name);
-    const matches = [...people.values()].filter((p) => norm(p.name).includes(n) || norm(p.email).startsWith(n));
+    const matches = [...people.values()].filter((p) => norm(p.name).includes(n) || norm(p.email).startsWith(n) || norm(p.title).includes(n) || norm(p.department).includes(n));
     return { matches: matches.map(personOut), note: matches.length > 1 ? "More than one person matches: ask the user which one." : matches.length ? "" : "Nobody with that name is on the board." };
   });
 
   tool("create_task", {
     title: "Create a task in Voice to Tick",
-    description: "Creates one task on the Voice to Tick board, owned by a person found with find_people. Voice to Tick then emails the owner, reminds them and escalates. Saying the same request again returns the same task instead of a duplicate. Put branch, dealer and the numbers behind the request in detail.",
+    description: "Creates one task on the Voice to Tick board, owned by a person found with find_people, or with no owner yet when the user does not know who (it then waits on the board, marked as needing an owner). Voice to Tick emails the owner, reminds them and escalates. Saying the same request again returns the same task instead of a duplicate. Put branch, dealer and the numbers behind the request in detail.",
     inputSchema: {
-      title: z.string().min(3).max(300), owner_id: z.string().uuid().describe("The person's id from find_people"),
+      title: z.string().min(3).max(300), owner_id: z.string().uuid().optional().describe("The person's id from find_people. Leave it out when the user does not know who should do it: the task is then saved as needing an owner."),
       due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Due date, e.g. 2026-11-27"),
       detail: z.string().max(3500).optional().describe("Context: branch, dealer, what to check, and the figures from Vaani with their date"),
       priority: z.number().int().min(1).max(3).optional().describe("1 high, 2 normal, 3 low"),
     },
   }, async ({ title, owner_id, due, detail, priority }) => {
     const { people } = await board();
-    if (!people.get(owner_id)) throw new Error("That person is not on the Voice to Tick board. Use find_people first.");
-    const k = keyFor(key.id, title, owner_id, due);
+    if (owner_id && !people.get(owner_id)) throw new Error("That person is not on the Voice to Tick board. Use find_people first.");
+    const k = keyFor(key.id, title, owner_id || "unassigned", due);
+    const owner = owner_id ? { ownerId: owner_id } : { ownerId: null, ownerName: "Needs an owner" };
     const body = { ops: [{ op: "task", ref: "t:1", key: k, id: null, set: {
-      title, ownerId: owner_id, due, status: "todo", priority: priority || 2, source: "Vaani",
-      detail: `${detail ? detail + "\n\n" : ""}Created by voice in Vaani for ${key.label}.`,
+      title, ...owner, due, status: "todo", priority: priority || 2, source: "Vaani",
+      detail: `${detail ? detail + "\n\n" : ""}${owner_id ? "" : "No owner yet: whoever runs the board should pick one.\n"}Created by voice in Vaani for ${key.label}.`,
     } }] };
     const r = await vtt("/v1/sync/push", { method: "POST", body: JSON.stringify(body) });
     if (r.rejected?.length) throw new Error(`Voice to Tick refused the task: ${r.rejected[0].error}`);
-    return { created: true, task_id: r.ids?.["t:1"], title, owner: people.get(owner_id).name, due, note: "Saved in Voice to Tick. It will email the owner to confirm the date." };
+    return owner_id
+      ? { created: true, task_id: r.ids?.["t:1"], title, owner: people.get(owner_id).name, due, note: "Saved in Voice to Tick. It will email the owner to confirm the date." }
+      : { created: true, task_id: r.ids?.["t:1"], title, owner: "Needs an owner", due, note: "Saved in Voice to Tick without an owner. It waits on the board until someone picks one; no emails go out until then." };
   });
 
   tool("find_tasks", {

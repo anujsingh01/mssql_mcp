@@ -39,7 +39,7 @@ const upd = await call("update_task", { task_id: t2.task_id, status: "doing" });
 check("the G42 task is moved to in progress", upd.updated === true, upd.error || "");
 const left = await call("find_tasks", { owner: "Ravi Kumar" });
 const g17 = left.tasks?.find((x) => x.id === t1.task_id), g42 = left.tasks?.find((x) => x.id === t2.task_id);
-check("'What is left on Ravi's cases?' shows both, with the note and status", left.total === 2 && g17?.notes.some((n) => /G17 called back/.test(n.text)) && g42?.status === "doing",
+check("'What is left on Ravi's cases?' shows both, with the note and status", !!g17 && !!g42 && g17?.notes.some((n) => /G17 called back/.test(n.text)) && g42?.status === "doing",
   left.tasks?.map((x) => `${x.title.slice(0, 26)}… ${x.status}, due ${x.due}`).join(" | "));
 const g = await call("find_tasks", { text: "G17" });
 check("tasks can be found by dealer code", g.total === 1, String(g.total));

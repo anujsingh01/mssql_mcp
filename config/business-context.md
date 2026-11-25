@@ -33,6 +33,10 @@ This is the business memory Vaani reads before every answer. Edit it in plain wo
 - The service ticket feed stopped updating in March 2024; only the monthly service scorecard is current (latest month June 2026).
 - Only 323 of 696 rep codes have names in the sales-force list.
 
+## Tasks
+- Tasks are kept in Voice to Tick, the company's task app. Speech sometimes hears it as "voice system", "voice to take" or "the system".
+- When nobody is named, a task can wait on the board as "needs an owner".
+
 ## How to answer
 - Lead with what matters for the person's job, not with every number.
 - Say why it moved, in business terms (season, channel, a big customer, a product), using only what the tools showed.
