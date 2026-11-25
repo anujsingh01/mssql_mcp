@@ -30,6 +30,7 @@ const COMING = [
   { label: "Sales targets", why: "Target figures exist but are not yet checked against the official target sheet" },
 ];
 const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast"];
+const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task"];
 // The business memory: plain-language facts about the company, read fresh each time a session starts.
 const CONTEXT_FILE = path.join(path.dirname(CFG.server), "../config/business-context.md");
 const businessContext = () => { try { return fs.readFileSync(CONTEXT_FILE, "utf8"); } catch { return ""; } };
@@ -146,6 +147,7 @@ function microsoftTTS(text, voice, file) {
     p.stdin.end(text);
   });
 }
+let lastElError = null;
 async function elevenTTS(text, v, file, key = elKey()) {
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.id)}?output_format=mp3_44100_128`, {
@@ -153,7 +155,7 @@ async function elevenTTS(text, v, file, key = elKey()) {
       body: JSON.stringify({ text, model_id: v.model, voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true } }),
       signal: AbortSignal.timeout(20000),
     });
-    if (!r.ok) { log("elevenlabs failed", r.status, (await r.text()).slice(0, 300)); return false; }
+    if (!r.ok) { const body = await r.text(); log("elevenlabs failed", r.status, body.slice(0, 300)); lastElError = /ivc_not_permitted|cloned voices/i.test(body) ? "This voice is an instant clone, which your ElevenLabs plan does not allow. Pick another voice." : /quota|credits/i.test(body) ? "Your ElevenLabs credits have run out." : `ElevenLabs refused (${r.status}).`; return false; }
     fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
     return fs.statSync(file).size > 1000;
   } catch (e) { log("elevenlabs error", e.message); return false; }
@@ -217,8 +219,41 @@ ipcMain.handle("el:test", async (_e, { voiceId, model, lang }) => {
   const text = lang === "hi-IN" ? "नमस्ते! मैं वाणी हूँ। इस महीने की बिक्री पिछले साल से काफ़ी आगे चल रही है।" : "Hi! I'm Vaani. Good news: this month is running well ahead of last year, mostly thanks to the festive season.";
   const ok = await elevenTTS(text, { id: voiceId, model: model || "eleven_flash_v2_5" }, file, key);
   if (ok) { await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
-  return { ok, error: ok ? null : "ElevenLabs could not speak with this voice. See the log for details." };
+  return { ok, error: ok ? null : (lastElError || "ElevenLabs could not speak with this voice.") };
 });
+
+// ---------- Voice to Tick: where tasks live. Vaani signs in like the Voice to Tick app and keeps the token encrypted ----------
+function vttAuth() {
+  const v = readSettings().vtt;
+  if (!v?.url || !v?.tokenEnc) return null;
+  try { return { url: v.url, token: safeStorage.decryptString(Buffer.from(v.tokenEnc, "base64")), me: v.me }; } catch { return null; }
+}
+const DEMO_LOGIN = path.join(os.homedir(), "Documents/claude/Minutes/.demo/login.json");
+const isLocal = (u) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(u);
+async function vttSignIn(url, email, password, code) {
+  url = String(url || "").trim().replace(/\/$/, "");
+  if (!/^https?:\/\//.test(url)) return { ok: false, error: "Enter the Voice to Tick server address, e.g. https://tasks.yourcompany.com" };
+  let r, j;
+  try {
+    r = await fetch(url + "/v1/auth/device", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, ...(code ? { code } : {}), deviceName: "Vaani" }), signal: AbortSignal.timeout(15000) });
+    j = await r.json().catch(() => ({}));
+  } catch { return { ok: false, error: "Could not reach that Voice to Tick server." }; }
+  if (!r.ok) return { ok: false, error: j.code === "need_code" || /code/i.test(j.error || "") ? "Enter the code from your authenticator app too." : (j.error || "Voice to Tick did not accept that sign-in.") };
+  const s = readSettings();
+  s.vtt = { url, tokenEnc: safeStorage.encryptString(j.token).toString("base64"), me: { name: j.me?.name || j.me?.email, role: j.me?.role, company: j.me?.companyName || "" } };
+  writeSettings(s); log("voice to tick signed in", { url, role: j.me?.role });
+  for (const b of brains.values()) b.stop(); brains.clear(); // the next question starts a session that can use tasks
+  return { ok: true, me: s.vtt.me };
+}
+ipcMain.handle("vtt:status", () => { const v = vttAuth(); const s = readSettings().vtt || {}; return { connected: !!v, url: s.url || "http://localhost:8787", me: v?.me || null, demoAvailable: fs.existsSync(DEMO_LOGIN) }; });
+ipcMain.handle("vtt:signin", (_e, { url, email, password, code }) => vttSignIn(url, email, password, code));
+ipcMain.handle("vtt:demo", async (_e, url) => {
+  // Development only: the Voice to Tick demo's own test login on this Mac, and only for a server on this Mac.
+  if (!isLocal(String(url || "").trim())) return { ok: false, error: "The demo login only works with a Voice to Tick server on this Mac." };
+  try { const L = JSON.parse(fs.readFileSync(DEMO_LOGIN, "utf8")); return vttSignIn(url, L.email, L.password); }
+  catch { return { ok: false, error: "The Voice to Tick demo login was not found on this Mac." }; }
+});
+ipcMain.handle("vtt:signout", () => { const s = readSettings(); delete s.vtt; writeSettings(s); for (const b of brains.values()) b.stop(); brains.clear(); return true; });
 
 // ---------- instant replies: short phrases recorded ahead in the chosen voice, played the moment you ask ----------
 const PHRASES = {
@@ -344,6 +379,7 @@ Choose the visual that fits:
 - shares of a total (up to 6 slices): "doughnut"
 - a trend over months: "line" with two series named "This year" and "Last year"
 - a month-end forecast: tiles (so far, forecast, last year's full month), chart null
+Tasks: tasks live in Voice to Tick. To assign work, use find_people, then create_task (one task per case). If more than one person matches a name, ask one short question ("Ravi Kumar or Ravi Shankar?") and create nothing yet. Turn "Friday", "tomorrow" or "next week" into a date using today's date given with the question. "Those two", "both cases" and similar mean the items in your previous answer. Put the branch, dealer and the figures you found into the task detail. Say a task is created only after create_task returns its id. For "what is left" or "what is pending", use find_tasks. If the task tools say Voice to Tick is not connected, say so and suggest signing in under Settings.
 Think like an analyst: when the numbers move, check what drove them (another tool call is fine) before answering, and connect it to the business memory (for example the Diwali shift).
 If a receipt carries a "warning", mention it briefly in "say". If the data is from a past month (for example a monthly scorecard), name that month in the headline instead of saying "this month". If a tool result says "blocked", explain politely in "say" and offer the alternative it gives. If a tool fails because the database cannot be reached, say that the VPN may be off.
 If the question cannot be answered with the tools, say what you can answer instead.
@@ -375,7 +411,12 @@ ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); return true;
 // (with a short warm-up) makes every later question start immediately. The session also remembers the
 // conversation, so "only the South" just works.
 // USER and LOGNAME let Claude Code find its sign-in in the Mac keychain, however Vaani was opened.
-function claudeEnv() { const u = os.userInfo().username; return { ...process.env, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u }; }
+function claudeEnv() {
+  const u = os.userInfo().username, v = vttAuth();
+  return { ...process.env, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
+    // The key server inherits these and uses them for Voice to Tick tasks (never written to a file).
+    ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}) };
+}
 function sessionArgs(person, lang) {
   const work = path.join(app.getPath("userData"), "work");
   fs.mkdirSync(work, { recursive: true });
@@ -383,7 +424,7 @@ function sessionArgs(person, lang) {
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
     command: CFG.node, args: [CFG.server], env: { MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
   const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
-  const tools = (own || person.tools || CERTIFIED).map((t) => `mcp__prestige__${t}`).join(",");
+  const tools = [...(own || person.tools || CERTIFIED), ...TASK_TOOLS].map((t) => `mcp__prestige__${t}`).join(",");
   return { work, args: ["--system-prompt", rules(person, lang), "--disallowedTools", BUILTINS_OFF, "--mcp-config", mcpFile, "--strict-mcp-config",
     "--allowedTools", tools, "--model", CFG.model, "--effort", CFG.effort || "low", "--no-session-persistence"] };
 }
@@ -421,7 +462,8 @@ class Brain {
   ask(question, lang, progress) {
     if (this.dead) { brains.delete(this.personId); return warmFor(this.personId).ask(question, lang, progress); }
     log("ask", { person: this.personId, lang, question, warm: true });
-    return this.send(`[Answer in ${LANG_NAMES[lang] || "English"}] ${question}`, lang, progress);
+    const today = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
+    return this.send(`[Answer in ${LANG_NAMES[lang] || "English"}] [Today is ${today}] ${question}`, lang, progress);
   }
   pump() {
     if (this.current || !this.queue.length || this.dead) return;
@@ -491,7 +533,7 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
     command: CFG.node, args: [CFG.server], env: { MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
   const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
-  const tools = (own || person.tools || CERTIFIED).map((t) => `mcp__prestige__${t}`).join(",");
+  const tools = [...(own || person.tools || CERTIFIED), ...TASK_TOOLS].map((t) => `mcp__prestige__${t}`).join(",");
   const past = (history || []).slice(-6).map((t) => `${t.role === "user" ? "Earlier question" : "Your earlier answer"}: ${t.content}`).join("\n");
   const prompt = `${past ? past + "\n\n" : ""}Question: ${question}`;
   const args = ["-p", prompt, "--system-prompt", rules(person, lang), "--disallowedTools", BUILTINS_OFF,

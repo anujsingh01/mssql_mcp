@@ -8,6 +8,7 @@ import { registerOwnerTools } from "./owner-tools.js";
 import { registerSupply } from "./supply.js";
 import { registerService } from "./service.js";
 import { registerInsight } from "./insight.js";
+import { registerTasks } from "./tasks.js";
 
 const key = loadKey(); // throws, and the server does not start, if the key is missing or unknown
 
@@ -27,5 +28,6 @@ if (owner || key.toolset === "sales") { registerCertified(server, key); register
 if (owner || key.toolset === "supply") registerSupply(server, key);
 if (owner || key.toolset === "service") registerService(server, key);
 if (owner) registerOwnerTools(server, key);
+registerTasks(server, key); // tasks live in Voice to Tick; every role can create and follow them, under Voice to Tick's own rules
 
 await server.connect(new StdioServerTransport());

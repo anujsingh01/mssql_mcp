@@ -91,6 +91,15 @@
       </div>
 
       <div class="field">
+        <span class="eyebrow">Tasks: Voice to Tick</span>
+        <p class="fine2" id="vttstatus">Not connected. Vaani creates and follows up tasks in Voice to Tick once you sign in.</p>
+        <div class="row"><input type="text" id="vtturl" placeholder="Voice to Tick server, e.g. https://tasks.yourcompany.com" spellcheck="false"></div>
+        <div class="row"><input type="text" id="vttemail" placeholder="Your Voice to Tick email" autocomplete="off" spellcheck="false"><input type="password" id="vttpass" placeholder="Password" autocomplete="off"></div>
+        <div class="row"><input type="text" id="vttcode" placeholder="Authenticator code (if asked)" autocomplete="off" inputmode="numeric"><button class="ghost" id="vttsignin">Sign in</button></div>
+        <div class="row"><button class="ghost" id="vttdemo" hidden>Use the Voice to Tick demo on this Mac</button><button class="ghost" id="vttsignout" hidden>Sign out of Voice to Tick</button></div>
+      </div>
+
+      <div class="field">
         <span class="eyebrow">Morning brief</span>
         <label class="radio"><input type="checkbox" id="autobrief" checked> Play my brief when I sign in (once a day)</label>
       </div>

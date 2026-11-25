@@ -12,7 +12,7 @@ const SUGGEST = {
   finance: ["How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
   "sales-head": ["How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
   "region-south": ["How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
-  "branch-chennai": ["How is my branch doing this year?", "Where does my branch rank?", "Which of my customers stopped buying?", "Show me Hyderabad's sales."],
+  "branch-chennai": ["Which of my customers stopped buying?", "Give Ravi the two biggest ones to check by Friday.", "What is left on Ravi's cases?", "How is my branch doing this year?", "Show me Hyderabad's sales."],
   "channel-ecommerce": ["How is e-commerce doing this year?", "Which e-commerce customers are growing fastest?", "Which products sell most online this month?", "Show me ARD channel sales."],
   "segment-appliances": ["How are appliances doing this year?", "Which appliance categories drove growth this quarter?", "Top ten appliance products this month.", "Which branches sell the most appliances?"],
   supply: ["How much finished stock do we hold, and how did it change this week?", "Which products are about to run out?", "Where is stock sitting too long?", "Which plants moved the most stock to other warehouses this month?"],
@@ -94,7 +94,24 @@ setInterval(() => window.vaani.dataInfo().then(paintData), 60 * 60 * 1000); // r
 $("datachip").onclick = () => { window.vaani.dataRefresh(); paintData({ state: "syncing" }); };
 
 // ---------- Settings: voice service, ElevenLabs key and voices ----------
+async function paintVtt() {
+  const v = await window.vaani.vttStatus();
+  $("vtturl").value = v.url;
+  $("vttstatus").textContent = v.connected ? `Connected as ${v.me?.name || "you"}${v.me?.role ? " (" + v.me.role + ")" : ""}${v.me?.company ? ", " + v.me.company : ""}. Say things like “Give Ravi both cases by Friday”.` : "Not connected. Vaani creates and follows up tasks in Voice to Tick once you sign in.";
+  $("vttsignout").hidden = !v.connected;
+  $("vttdemo").hidden = v.connected || !v.demoAvailable;
+}
+$("vttsignin").onclick = async () => {
+  $("vttstatus").textContent = "Signing in to Voice to Tick…";
+  const r = await window.vaani.vttSignIn($("vtturl").value, $("vttemail").value, $("vttpass").value, $("vttcode").value);
+  $("vttpass").value = ""; $("vttcode").value = "";
+  if (!r.ok) { $("vttstatus").textContent = r.error; return; }
+  paintVtt(); toast("Connected to Voice to Tick.");
+};
+$("vttdemo").onclick = async () => { const r = await window.vaani.vttDemo($("vtturl").value || "http://localhost:8787"); if (!r.ok) { $("vttstatus").textContent = r.error; return; } paintVtt(); toast("Connected to the Voice to Tick demo."); };
+$("vttsignout").onclick = async () => { await window.vaani.vttSignOut(); paintVtt(); };
 async function openSettings() {
+  paintVtt();
   const s = await window.vaani.settings();
   $("pv-ms").checked = s.provider !== "elevenlabs"; $("pv-el").checked = s.provider === "elevenlabs";
   $("keystatus").textContent = s.hasKey ? "A key is saved, stored encrypted on this Mac. Paste a new one to replace it, or save an empty box to remove it." : "No key saved yet.";
@@ -111,8 +128,10 @@ async function loadElVoices(s) {
   if (r.error) { $("keystatus").textContent = r.error; return; }
   for (const [id, g] of [["elfemale", "female"], ["elmale", "male"]]) {
     const sel = $(id); sel.replaceChildren();
-    const sorted = [...r.voices].sort((a, b) => (b.gender === g) - (a.gender === g) || (b.accent.includes("indian")) - (a.accent.includes("indian")));
-    for (const v of sorted) { const o = el("option", "", `${v.name}${v.accent ? " · " + v.accent : ""}${v.gender ? " · " + v.gender : ""}`); o.value = v.id; sel.append(o); }
+    // Instantly cloned voices need a paid ElevenLabs plan: list them last and say so.
+    const score = (v) => (v.category === "cloned" ? -10 : 0) + (v.gender === g ? 4 : 0) + (/indian|hindi/i.test(v.accent + v.name) ? 2 : 0);
+    const sorted = [...r.voices].sort((a, b) => score(b) - score(a));
+    for (const v of sorted) { const o = el("option", "", `${v.name}${v.accent ? " · " + v.accent : ""}${v.gender ? " · " + v.gender : ""}${v.category === "cloned" ? " · needs paid plan" : ""}`); o.value = v.id; sel.append(o); }
     if (s.el[g]) sel.value = s.el[g];
   }
 }
