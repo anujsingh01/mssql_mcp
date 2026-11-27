@@ -3,3 +3,5 @@ node_modules/
 *.log
 data/
 logs/
+# Scoring runs contain real answers and numbers: they stay on this Mac.
+eval/results/

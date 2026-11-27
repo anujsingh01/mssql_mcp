@@ -70,6 +70,17 @@
       <div class="panelhead"><h2>Settings</h2><button class="ghost" id="closesettings">Close</button></div>
 
       <div class="field">
+        <span class="eyebrow">Brain: who answers</span>
+        <label class="radio"><input type="radio" name="brain" value="claude" id="br-claude"> Claude (today's brain)</label>
+        <label class="radio"><input type="radio" name="brain" value="own" id="br-own"> Our own model (TTK's private server)</label>
+        <div class="row"><input type="text" id="ownurl" placeholder="Server address, e.g. http://203.0.113.10:8000" spellcheck="false"></div>
+        <div class="row"><input type="text" id="ownmodel" placeholder="Model name (leave empty to use the one on the server)" spellcheck="false"></div>
+        <div class="row"><input type="password" id="ownkey" placeholder="Access key" autocomplete="off" spellcheck="false"><button class="ghost" id="ownsave">Save</button><button class="ghost" id="owntest">Test</button></div>
+        <p class="fine2" id="ownstatus"></p>
+        <p class="fine2">With our own model on, questions and the short results go to that server instead of Claude. The database never leaves TTK, and each person still sees only what their key allows.</p>
+      </div>
+
+      <div class="field">
         <span class="eyebrow">Voice service</span>
         <label class="radio"><input type="radio" name="provider" value="microsoft" id="pv-ms"> Microsoft (free, Neerja and Prabhat)</label>
         <label class="radio"><input type="radio" name="provider" value="elevenlabs" id="pv-el"> ElevenLabs (most human, needs your key)</label>

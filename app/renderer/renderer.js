@@ -110,7 +110,34 @@ $("vttsignin").onclick = async () => {
 };
 $("vttdemo").onclick = async () => { const r = await window.vaani.vttDemo($("vtturl").value || "http://localhost:8787"); if (!r.ok) { $("vttstatus").textContent = r.error; return; } paintVtt(); toast("Connected to the Voice to Tick demo."); };
 $("vttsignout").onclick = async () => { await window.vaani.vttSignOut(); paintVtt(); };
+// Which brain answers: Claude, or TTK's own model server.
+async function paintOwn(note) {
+  const o = await window.vaani.ownGet();
+  $("br-claude").checked = o.brain !== "own"; $("br-own").checked = o.brain === "own";
+  $("ownurl").value = o.url.replace(/\/v1$/, ""); $("ownmodel").value = o.model; $("ownkey").value = "";
+  $("ownstatus").textContent = note || (o.url ? `Saved: ${o.model}${o.hasKey ? ", access key stored encrypted on this Mac" : ", no access key"}. ${o.brain === "own" ? "Vaani is using our own model." : "Vaani is using Claude."}` : "No server saved yet. Paste the address and access key IT gives you, then Save.");
+}
+$("ownsave").onclick = async () => {
+  $("ownstatus").textContent = "Checking the server…";
+  const r = await window.vaani.ownSave($("ownurl").value, $("ownmodel").value, $("ownkey").value);
+  $("ownkey").value = "";
+  if (!r.ok) { $("ownstatus").textContent = r.error; return; }
+  paintOwn(r.removed ? "Server removed. Vaani uses Claude." : `Server checked and saved: ${r.model}. Choose “Our own model” above to use it, or press Test.`);
+};
+$("owntest").onclick = async () => {
+  $("ownstatus").textContent = "Asking the model a tiny question…";
+  const r = await window.vaani.ownTest();
+  $("ownstatus").textContent = r.ok ? `Working. ${r.model} answered “${r.reply}” in ${(r.ms / 1000).toFixed(1)} seconds.` : r.error;
+};
+for (const id of ["br-claude", "br-own"]) $(id).addEventListener("change", async () => {
+  const r = await window.vaani.ownUse($("br-own").checked ? "own" : "claude");
+  if (!r.ok) { toast(r.error); $("br-claude").checked = true; return; }
+  toast($("br-own").checked ? "Vaani now answers with our own model." : "Vaani now answers with Claude.");
+  if (person) window.vaani.warm(person.id); // start the newly chosen brain now
+  paintOwn();
+});
 async function openSettings() {
+  paintOwn();
   paintVtt();
   const s = await window.vaani.settings();
   $("pv-ms").checked = s.provider !== "elevenlabs"; $("pv-el").checked = s.provider === "elevenlabs";
