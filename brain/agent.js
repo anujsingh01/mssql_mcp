@@ -15,17 +15,23 @@ export async function createAgent({ keyId, provider, system, allowedTools = null
     .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
   const history = []; // Vaani's memory of the conversation, kept here, not by the model provider
 
-  async function ask(question, { onProgress = () => {} } = {}) {
+  // onStep gets every step (thinking, tool call, tool result, answer) for live watching; onProgress keeps Vaani's short labels.
+  async function ask(question, { onProgress = () => {}, onStep = () => {} } = {}) {
     const t0 = Date.now(), trace = [];
     const messages = [...history.slice(-12), { role: "user", content: question }];
     let final = "", rounds = 0, error = null;
     try {
       while (rounds++ < maxRounds) {
+        onStep({ type: "thinking", round: rounds });
+        const t1 = Date.now();
         const out = await provider.chat({ system, messages, tools });
+        onStep({ type: "thought", ms: Date.now() - t1, text: out.text, toolCalls: out.toolCalls });
         if (!out.toolCalls.length) { final = out.text; break; }
         messages.push({ role: "assistant", content: out.text, toolCalls: out.toolCalls });
         for (const call of out.toolCalls) {
           onProgress({ stage: "fetch", tool: call.name });
+          onStep({ type: "tool", name: call.name, args: call.args });
+          const t2 = Date.now();
           const known = tools.find((t) => t.name === call.name);
           let content;
           if (!known) content = JSON.stringify({ error: `No tool called ${call.name}.` });
@@ -36,6 +42,7 @@ export async function createAgent({ keyId, provider, system, allowedTools = null
           // The receipt (which rules and data date were used) is kept whole even when the result is trimmed.
           let receipt = null; try { const j = JSON.parse(content); receipt = j.receipt || (j.blocked ? { tool: "key_check", your_key_hid: j.reason } : null); } catch {}
           trace.push({ name: call.name, args: call.args, result: content.slice(0, 6000), receipt });
+          onStep({ type: "result", name: call.name, ms: Date.now() - t2, known: !!known, content });
           messages.push({ role: "tool", toolCallId: call.id, name: call.name, content: content.slice(0, 12000) });
         }
       }
