@@ -115,6 +115,8 @@ async function paintOwn(note) {
   const o = await window.vaani.ownGet();
   $("br-claude").checked = o.brain !== "own"; $("br-own").checked = o.brain === "own";
   $("ownurl").value = o.url.replace(/\/v1$/, ""); $("ownmodel").value = o.model; $("ownkey").value = "";
+  const n = (await window.vaani.exampleCount()).count;
+  $("examplecount").textContent = n ? `${n} answer${n === 1 ? "" : "s"} marked correct so far, saved on this Mac to teach our own model later.` : "No answers marked correct yet. Press “✓ Correct answer” under a right answer to save it as a training example.";
   $("ownstatus").textContent = note || (o.url ? `Saved: ${o.model}${o.hasKey ? ", access key stored encrypted on this Mac" : ", no access key"}. ${o.brain === "own" ? "Vaani is using our own model." : "Vaani is using Claude."}` : "No server saved yet. Paste the address and access key IT gives you, then Save.");
 }
 $("ownsave").onclick = async () => {
@@ -129,6 +131,7 @@ $("owntest").onclick = async () => {
   const r = await window.vaani.ownTest();
   $("ownstatus").textContent = r.ok ? `Working. ${r.model} answered “${r.reply}” in ${(r.ms / 1000).toFixed(1)} seconds.` : r.error;
 };
+$("showexamples").onclick = () => window.vaani.showExamples();
 for (const id of ["br-claude", "br-own"]) $(id).addEventListener("change", async () => {
   const r = await window.vaani.ownUse($("br-own").checked ? "own" : "claude");
   if (!r.ok) { toast(r.error); $("br-claude").checked = true; return; }
@@ -447,8 +450,17 @@ function render(entry) {
   const pin = el("button", "ghost", entry.pinned ? "Pinned" : "Pin this"); pin.onclick = async () => { await pinCurrent(); pin.textContent = "Pinned"; };
   const copy = el("button", "ghost", "Copy for sharing"); copy.onclick = () => share(false);
   const teams = el("button", "ghost", "Share in Teams"); teams.onclick = () => share(true);
+  // A right answer becomes a worked example for teaching TTK's own model; a wrong one gets a correction.
+  const good = el("button", "ghost", entry.approved ? "Saved as correct" : "✓ Correct answer");
+  good.onclick = async () => {
+    if (entry.approved) return;
+    const r = await window.vaani.saveExample({ person: person.label, lang, question: entry.asked || entry.question, spec: entry.spec, receipts: entry.receipts, tools: entry.tools });
+    if (!r.ok) return toast("Could not save this example.");
+    entry.approved = true; good.textContent = "Saved as correct";
+    toast(`Saved as a training example (${r.count} so far).`);
+  };
   const fix = el("button", "ghost", "Correct this"); fix.onclick = () => openCorrection(entry);
-  actions.append(el("div", "q", `You asked: “${question}”`), el("span", "sp"), pin, copy, teams, fix);
+  actions.append(el("div", "q", `You asked: “${question}”`), el("span", "sp"), pin, copy, teams, good, fix);
   card.append(actions, el("div", "headline", spec.headline || ""));
   if (spec.say) card.append(el("p", "say", spec.say));
   if (Array.isArray(spec.tiles) && spec.tiles.length) {

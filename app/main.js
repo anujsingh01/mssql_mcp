@@ -317,6 +317,25 @@ ipcMain.handle("feedback:save", (_e, f) => {
   return { ok: true, id: row.id };
 });
 
+// ---------- training examples: answers a person marked correct, kept to teach TTK's own model later ----------
+// Each line holds the whole worked example (question, the data steps and the answer), so it can become an
+// example in the instructions or training data for the private model. They stay on this Mac.
+const EXAMPLES = path.join(app.getPath("userData"), "training-examples.jsonl");
+const countExamples = () => { try { return fs.readFileSync(EXAMPLES, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };
+ipcMain.handle("example:save", (_e, f) => {
+  const strip = (s) => String(s || "").replace(/\b\d{10}\b/g, "[phone]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]");
+  const who = Object.entries(PEOPLE).find(([, p]) => p.label === f.person);
+  const row = { id: `ex-${Date.now()}`, at: new Date().toISOString(), person: f.person, key: who ? who[1].key : null, lang: f.lang || "en-IN",
+    question: f.question, steps: (f.tools || []).map((t) => ({ tool: t.name, asked: t.input, got: strip(t.result).slice(0, 4000) })),
+    answer: f.spec, receipts: f.receipts, answered_by: readSettings().brain === "own" ? `own model (${readSettings().own?.model || "?"})` : "claude",
+    approved: "marked correct in Vaani" };
+  fs.mkdirSync(path.dirname(EXAMPLES), { recursive: true }); fs.appendFileSync(EXAMPLES, JSON.stringify(row) + "\n");
+  log("training example saved", { id: row.id, person: f.person });
+  return { ok: true, id: row.id, count: countExamples() };
+});
+ipcMain.handle("example:count", () => ({ count: countExamples() }));
+ipcMain.handle("example:show", () => { if (fs.existsSync(EXAMPLES)) shell.showItemInFolder(EXAMPLES); else shell.openPath(app.getPath("userData")); return true; });
+
 // ---------- instant replies: short phrases recorded ahead in the chosen voice, played the moment you ask ----------
 const PHRASES = {
   "en-IN": {

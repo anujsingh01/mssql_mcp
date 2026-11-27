@@ -160,3 +160,4 @@ details.receipt summary{cursor:pointer;padding:8px 12px;font-family:var(--mono);
 .typed button{border:0;background:var(--brand);color:#fff;border-radius:10px;padding:0 14px;font-weight:600}
 .correction textarea{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical}
 .meeting .typed{display:none}
+#showexamples{white-space:nowrap;align-self:center}
