@@ -16,6 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createAgent } from "../brain/agent.js";
 import { openAiCompatible } from "../brain/providers.js";
+import { buildReport } from "./report.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -112,6 +113,7 @@ const summary = { provider: results[0]?.provider, cases: n, passed: results.filt
 console.log("\n" + JSON.stringify(summary));
 fs.mkdirSync(path.join(root, "eval/results"), { recursive: true });
 fs.writeFileSync(path.join(root, `eval/results/${target.replace(/[^\w.-]/g, "_")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), JSON.stringify({ summary, results }, null, 2));
+console.log("scorecard:", buildReport());
 for (const a of Object.values(agents)) await a.close();
 for (const c of Object.values(truthClients)) await c.close();
 fs.rmSync(STATE, { force: true });
