@@ -1,0 +1,53 @@
+{
+  "_note": "MADE-UP DEMO DATA. A stand-in for project management until Voice to Tick has projects. Nothing here is a real TTK project, person or date.",
+  "clock": "2026-11-27",
+  "projects": [
+    {
+      "id": "JI", "name": "Jaipur Installation", "type": "installation", "branch": "Jaipur",
+      "readers": ["owner", "sales-head", "region-south", "supply"], "writers": ["owner", "sales-head"],
+      "members": [
+        { "id": "u-arun", "name": "Arun Mehra", "role": "Installation lead, Jaipur", "active": true },
+        { "id": "u-kavya", "name": "Kavya Joshi", "role": "Site coordinator, Jaipur", "active": true }
+      ],
+      "milestones": [
+        { "id": "JI-M1", "name": "Site survey done", "due": "2026-10-30", "status": "done", "doneOn": "2026-10-29" },
+        { "id": "JI-M2", "name": "Modular kitchen units installed at the Jaipur showroom", "due": "2026-11-20", "status": "open" }
+      ],
+      "tasks": [
+        { "id": "JI-12", "title": "Install modular kitchen units at the Jaipur showroom", "assigneeId": "u-arun", "status": "blocked", "waitingFor": "material", "materialRef": "MAT-4471 (hob and chimney sets, 18 units)", "due": "2026-11-20" }
+      ],
+      "updates": [
+        { "at": "2026-11-12T10:30:00+05:30", "by": "Kavya Joshi", "text": "Material MAT-4471 ordered from the Bangalore warehouse." },
+        { "at": "2026-11-18T16:05:00+05:30", "by": "Arun Mehra", "text": "Installation team ready. Waiting for material MAT-4471." },
+        { "at": "2026-11-21T09:40:00+05:30", "by": "Kavya Joshi", "kind": "delivery", "text": "Delivery update for MAT-4471: in transit, dispatch date not given.", "dispatchDate": null }
+      ],
+      "delayReason": null
+    },
+    {
+      "id": "PF", "name": "Procurement Follow-ups", "type": "follow-up", "branch": "Head office",
+      "readers": ["owner", "sales-head", "supply", "region-south"], "writers": ["owner", "supply"],
+      "members": [
+        { "id": "u-neha-s", "name": "Neha Sharma", "role": "Procurement executive, Mumbai", "active": true },
+        { "id": "u-neha-g", "name": "Neha Gupta", "role": "Procurement analyst, Delhi", "active": true },
+        { "id": "u-rohit", "name": "Rohit Nair", "role": "Procurement manager", "active": true },
+        { "id": "u-old", "name": "Neha Verma", "role": "Former procurement executive", "active": false }
+      ],
+      "milestones": [], "tasks": [
+        { "id": "PF-103", "title": "Confirm vendor rate for gas stove burners", "assigneeId": "u-rohit", "status": "open", "due": null }
+      ],
+      "updates": [], "delayReason": null, "nextId": 104
+    },
+    {
+      "id": "PU", "name": "Pune Showroom Fit-out", "type": "installation", "branch": "Pune",
+      "readers": ["owner", "sales-head"], "writers": ["owner"],
+      "members": [{ "id": "u-sam", "name": "Sameer Kulkarni", "role": "Fit-out lead, Pune", "active": true }],
+      "milestones": [{ "id": "PU-M1", "name": "Display units delivered", "due": "2026-11-24", "status": "open" }],
+      "tasks": [],
+      "updates": [
+        { "at": "2026-11-15T11:00:00+05:30", "by": "Sameer Kulkarni", "kind": "delivery", "text": "Vendor says display units arrive on 26 November.", "deliveryDate": "2026-11-26" },
+        { "at": "2026-11-19T15:20:00+05:30", "by": "Logistics desk", "kind": "delivery", "text": "Transporter schedule shows display units arriving on 2 December.", "deliveryDate": "2026-12-02" }
+      ],
+      "delayReason": "Display units delayed by the vendor."
+    }
+  ]
+}

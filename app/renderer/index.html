@@ -44,8 +44,9 @@
       </button>
       <div class="vstack">
         <div class="state" id="state">Tap the microphone and just talk</div>
-        <p class="hint">Tap once and talk naturally. Vaani answers when you pause, then listens again. Say “thank you” or tap again to stop.</p>
+        <p class="hint">Tap once and talk naturally. Vaani answers when you pause, then listens again. Start talking any time to interrupt it. Say “thank you” or tap again to stop.</p>
         <div class="transcript" id="transcript" aria-live="polite"><span class="partial">Your words appear here.</span></div>
+        <form class="typed" id="typed"><input id="typedbox" placeholder="Or type your question" aria-label="Type a question" autocomplete="off"><button type="submit">Ask</button></form>
       </div>
       <ol class="steps" id="steps" hidden>
         <li data-k="hear">Heard you</li><li data-k="think">Understanding the question</li><li data-k="fetch">Fetching certified numbers</li><li data-k="draw">Drawing the answer</li><li data-k="speak">Speaking</li>

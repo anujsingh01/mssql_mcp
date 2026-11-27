@@ -30,7 +30,8 @@ const COMING = [
   { label: "Channel targets", why: "TTK needs to say which channel number in the target table is which channel" },
 ];
 const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress"];
-const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task"];
+const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task",
+  "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
 // The business memory: plain-language facts about the company, read fresh each time a session starts.
 const CONTEXT_FILE = path.join(path.dirname(CFG.server), "../config/business-context.md");
 const businessContext = () => { try { return fs.readFileSync(CONTEXT_FILE, "utf8"); } catch { return ""; } };
@@ -161,6 +162,7 @@ async function elevenTTS(text, v, file, key = elKey()) {
   } catch (e) { log("elevenlabs error", e.message); return false; }
 }
 const synth = (text, v, file) => (v.engine === "elevenlabs" ? elevenTTS(text, v, file) : microsoftTTS(text, v.id, file));
+const announce = (e, state, text) => { try { if (!e.sender.isDestroyed()) e.sender.send("speak:state", { state, text }); } catch {} };
 ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId }) => {
   if (speaking) speaking.kill("SIGTERM");
   const seq = ++speakSeq;
@@ -171,9 +173,11 @@ ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId }) => {
   let ok = await synth(text, v, file);
   if (!ok && v.engine === "elevenlabs") ok = await microsoftTTS(text, (NEURAL[lang] || NEURAL["en-IN"])[gender === "male" ? "male" : "female"], file);
   if (seq !== speakSeq) return true; // a newer answer started meanwhile
-  if (ok) { log("spoke", { engine: v.engine, voice: v.id }); await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); return true; }
+  announce(_e, "start", text);
+  if (ok) { log("spoke", { engine: v.engine, voice: v.id }); await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); announce(_e, "end", text); return true; }
   log("spoke", { engine: "mac", voice: fallbackId });
   await play(SPEAKER, [String(fallbackId || ""), "1"], text);
+  announce(_e, "end", text);
   return true;
 });
 
@@ -255,6 +259,18 @@ ipcMain.handle("vtt:demo", async (_e, url) => {
 });
 ipcMain.handle("vtt:signout", () => { const s = readSettings(); delete s.vtt; writeSettings(s); for (const b of brains.values()) b.stop(); brains.clear(); return true; });
 
+// ---------- feedback: a tester's correction kept with the exact answer, tools and receipts, for review ----------
+const FEEDBACK = path.join(app.getPath("userData"), "feedback.jsonl");
+ipcMain.handle("feedback:save", (_e, f) => {
+  const strip = (s) => String(s || "").replace(/\b\d{10}\b/g, "[phone]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]"); // keep personal contact details out
+  const row = { id: `fb-${Date.now()}`, at: new Date().toISOString(), person: f.person, question: f.question, answer: f.spec, receipts: f.receipts,
+    tools: (f.tools || []).map((t) => ({ name: t.name, input: t.input, result: strip(t.result).slice(0, 4000) })), correction: strip(f.correction),
+    status: "awaiting review", note: "Check the evidence before this is used for training or evaluation." };
+  fs.mkdirSync(path.dirname(FEEDBACK), { recursive: true }); fs.appendFileSync(FEEDBACK, JSON.stringify(row) + "\n");
+  log("feedback saved", { id: row.id, person: f.person });
+  return { ok: true, id: row.id };
+});
+
 // ---------- instant replies: short phrases recorded ahead in the chosen voice, played the moment you ask ----------
 const PHRASES = {
   "en-IN": {
@@ -291,15 +307,17 @@ async function prepareClips(lang, gender) {
   for (const kind of ["question", "brief", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
 }
 ipcMain.handle("voice:prepare", (_e, lang, gender) => { prepareClips(lang, gender); return true; });
-ipcMain.handle("filler", async (_e, { kind, lang, gender }) => {
+ipcMain.handle("filler", async (e, { kind, lang, gender }) => {
   const list = PHRASES[lang]?.[kind]?.(gender) || PHRASES["en-IN"][kind](gender);
   const text = list[Math.floor(Math.random() * list.length)];
   const file = clipFile(voiceFor(lang, gender), text);
   if (speaking) speaking.kill("SIGTERM");
   const seq = ++speakSeq;
-  if (fs.existsSync(file)) { await play("/usr/bin/afplay", [file]); return true; }
+  announce(e, "start", text);
+  if (fs.existsSync(file)) { await play("/usr/bin/afplay", [file]); announce(e, "end", text); return true; }
   prepareClips(lang, gender); // not recorded yet: say it with the Mac voice now, record it for next time
   if (seq === speakSeq) await play(SPEAKER, ["", "1.05"], text);
+  announce(e, "end", text);
   return true;
 });
 
@@ -381,6 +399,7 @@ Choose the visual that fits:
 - a month-end forecast: tiles (so far, forecast, last year's full month), chart null
 - progress against target: tiles (target, achieved, achievement %, needed per day), chart null or a "bar" of target against achieved; say in one short phrase that these are planning targets about 1% different from the dashboard
 Tasks: tasks live in Voice to Tick (speech may hear it as "voice system", "voice to take", "voice tick" or "the system"; these all mean Voice to Tick, never a person). To assign work, use find_people, then create_task (one task per case). If more than one person matches a name, ask one short question ("Ravi Kumar or Ravi Shankar?") and create nothing yet. If the user asks who should do it, use find_people with a job or department word (for example "data", "master data", "finance") and suggest those people. If the user does not know who, or says to just put it in Voice to Tick, create the task without an owner and say it is waiting on the board for someone to pick an owner. Never refuse because a name is missing. Turn "Friday", "tomorrow" or "next week" into a date using today's date given with the question. "Those two", "both cases" and similar mean the items in your previous answer. Put the branch, dealer and the figures you found into the task detail. Say a task is created only after create_task returns its id. For "what is left" or "what is pending", use find_tasks. If the task tools say Voice to Tick is not connected, say so and suggest signing in under Settings.
+Projects (demo stand-in until Voice to Tick has projects; always say "demo project data" once when you use them): for "why is X late", use project_evidence and report the blocker, what is missing (for example no dispatch date, no documented delay reason) and any conflicting records with a suggestion to verify; never blame a person without evidence. To act on a finding in another project ("in Procurement Follow-ups, give Neha a task to ..."), keep the first project as the source, use find_project_member in the destination project, then create_project_task once, carrying the material or task reference; leave the due date empty unless the user gave one. If two people match, ask once which one using their role and city, keep the pending task in mind, and create it as soon as the user answers. Confirm only with the task id the tool returns. If a tool says the user cannot write in a project, explain that plainly and create nothing. If reassigning a task to another project and it is unclear, ask whether to move or copy it.
 Think like an analyst: when the numbers move, check what drove them (another tool call is fine) before answering, and connect it to the business memory (for example the Diwali shift).
 If a receipt carries a "warning", mention it briefly in "say". If the data is from a past month (for example a monthly scorecard), name that month in the headline instead of saying "this month". If a tool result says "blocked", explain politely in "say" and offer the alternative it gives. If a tool fails because the database cannot be reached, say that the VPN may be off.
 If the question cannot be answered with the tools, say what you can answer instead.
@@ -456,7 +475,7 @@ class Brain {
   }
   send(text, lang, progress, warmup = false) {
     return new Promise((resolve) => {
-      this.queue.push({ text, lang, progress, resolve, warmup, receipts: [], buf: "", said: false, t0: 0 });
+      this.queue.push({ text, lang, progress, resolve, warmup, receipts: [], tools: [], buf: "", said: false, t0: 0 });
       this.pump();
     });
   }
@@ -492,9 +511,13 @@ class Brain {
       }
       return;
     }
+    if (m.type === "assistant") for (const c of m.message?.content || []) {
+      if (c.type === "tool_use" && c.name.startsWith("mcp__prestige__")) cur.tools.push({ id: c.id, name: c.name.replace("mcp__prestige__", ""), input: c.input });
+    }
     if (m.type === "user") for (const c of m.message?.content || []) {
       if (c.type !== "tool_result") continue;
       const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("") : String(c.content || "");
+      const t = cur.tools.find((x) => x.id === c.tool_use_id); if (t) t.result = text.slice(0, 4000); // trimmed copy for feedback review
       try { const j = JSON.parse(text); if (j.receipt) { const { rules: _r, ...r } = j.receipt; cur.receipts.push(r); } else if (j.blocked) cur.receipts.push({ tool: "key_check", your_key_hid: j.reason }); } catch {}
       progress({ stage: "draw" });
     }
@@ -507,7 +530,7 @@ class Brain {
         const text = String(m.result || "").trim();
         // A plain sentence instead of the usual shape (small talk, a half-heard question) is still an answer: say it.
         const spec = parseJson(text) || (text ? { say: text, headline: text } : null);
-        cur.resolve(spec ? { spec, receipts: cur.receipts, ms } : { error: "No answer came back. Ask again.", raw: m.result });
+        cur.resolve(spec ? { spec, receipts: cur.receipts, tools: cur.tools.map(({ id, ...t }) => t), ms } : { error: "No answer came back. Ask again.", raw: m.result });
       }
       this.pump();
     }

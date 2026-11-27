@@ -8,7 +8,7 @@ const store = {
 };
 
 const SUGGEST = {
-  owner: ["How are we doing this year?", "Run the watchdog.", "Which regions grew fastest this quarter?", "Which big customers went quiet?"],
+  owner: ["जयपुर installation late क्यों है?", "Procurement Follow-ups वाले project में नेहा को task दे दो कि जयपुर के material की dispatch date confirm करे।", "How are we doing this year?", "Run the watchdog.", "Which regions grew fastest this quarter?", "Which big customers went quiet?"],
   finance: ["How far are we from this month's revenue target?", "How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
   "sales-head": ["Which branches are behind target this month?", "How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
   "region-south": ["Is the South on target this month?", "How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
@@ -189,26 +189,67 @@ $("copynotes").onclick = async () => {
   catch { toast("Could not copy the notes."); }
 };
 
-// ---------- voice in: a hands-free conversation ----------
-// Tap the microphone once: Vaani listens, notices when you pause, answers, then listens again,
-// like talking to a person. Say "stop" or "thank you", tap the microphone, or stay silent to end.
-// Holding Space still works for one question at a time.
+// ---------- voice in: a hands-free conversation you can interrupt ----------
+// Tap the microphone once: Vaani listens, notices when you pause, answers, then listens again.
+// While Vaani talks it keeps listening: start speaking and it stops and listens to you. Its own voice
+// from the speakers is recognised and ignored (words that match what it is saying). Tapping the
+// microphone, Space or Esc also cuts it off at once. Holding Space still works for one question.
 let conversation = false, handsFree = store.get("handsFree", true), autoTurn = false;
+let talking = false, heard = "", pending = null; // heard = everything Vaani said while this listen was open
 const BYE = /^(stop|bye|goodbye|thank you|thanks|that's all|that is all|बस|धन्यवाद|शुक्रिया)[.!\s]*$/i;
+const words = (s) => (String(s || "").toLowerCase().match(/[\p{L}\p{N}']+/gu) || []);
+/** Words you said that Vaani did not: short words and numbers (which speech writes as digits) do not count. */
+function novelWords(text) { const said = new Set(words(heard)); return words(text).filter((w) => !said.has(w) && w.length > 2 && !/^\d/.test(w)); }
+/** Drops Vaani's own words picked up before you started talking: keeps the text from the first point
+ *  where two new words in a row appear (or a new word near the end). */
+function stripEcho(text) {
+  const said = new Set(words(heard)), toks = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (!heard.trim()) return toks.join(" ");
+  const isNew = (t) => { const k = words(t)[0]; return !!k && !said.has(k) && k.length > 2 && !/^\d/.test(k); };
+  for (let i = 0; i < toks.length; i++) if (isNew(toks[i]) && (isNew(toks[i + 1] || "") || i >= toks.length - 2)) return toks.slice(i).join(" ");
+  return "";
+}
+window.vaani.onSpeak((s) => {
+  if (s.state === "start") { talking = true; heard += " " + (s.text || ""); if (conversation && !listening) listen(true, true); }
+  else if (s.state === "end") talking = false;
+});
+let voiceQueued = 0; // speech asked for but maybe still being prepared (ElevenLabs takes a few seconds)
+function interrupt() {
+  if (!talking && !voiceQueued) return;
+  stopSpeaking(); talking = false; voiceQueued = 0; // also cancels a voice still being prepared
+  setState(lang === "hi-IN" ? "जी, बोलिए…" : "Go ahead, I'm listening…");
+}
 window.vaani.onListen((m) => {
-  if (m.type === "ready") { listening = true; setMic("listening"); setState(lang === "hi-IN" ? "सुन रही हूँ…" : conversation ? "Listening… just talk" : "Listening…"); }
-  else if (m.type === "partial") showTranscript(m.text, "");
-  else if (m.type === "final") { buffer = m.text || ""; showTranscript(buffer, ""); }
+  if (m.type === "ready") { listening = true; setMic(busy && !talking ? "working" : "listening"); if (!talking) setState(lang === "hi-IN" ? "सुन रही हूँ…" : conversation ? "Listening… just talk" : "Listening…"); }
+  else if (m.type === "partial") {
+    if (talking) { if (novelWords(m.text).length >= 2) { interrupt(); showTranscript(stripEcho(m.text), ""); } return; } // otherwise it is Vaani's own voice
+    showTranscript(heard ? stripEcho(m.text) : m.text, "");
+  }
+  else if (m.type === "final") { buffer = m.text || ""; }
   else if (m.type === "error") { setState("Voice problem"); showError(m.message); endConversation(); }
   else if (m.type === "ended") {
-    listening = false; setMic(busy ? "working" : "idle");
-    const said = buffer.trim();
-    if (!said) { if (conversation) endConversation("Tap the microphone to talk again."); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]); return; }
-    if (conversation && BYE.test(said)) { endConversation(); window.vaani.filler("bye", lang, gender); return; }
+    listening = false;
+    const raw = buffer.trim(), said = heard ? stripEcho(raw) : raw;
+    heard = talking ? heard : "";
+    if (said) showTranscript(said, "");
+    if (!said) {
+      if (conversation && (raw || talking || busy)) { setTimeout(() => { if (conversation && !listening) listen(true, true); }, 200); return; } // only heard itself: keep listening
+      setMic(busy ? "working" : "idle");
+      if (conversation) endConversation("Tap the microphone to talk again."); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]);
+      return;
+    }
+    if (conversation && BYE.test(said)) { interrupt(); endConversation(); window.vaani.filler("bye", lang, gender); return; }
+    if (busy) { pending = said; interrupt(); setState("Got it, I'll answer that next…"); return; } // still working on the last one
     ask(said);
   }
 });
-function listen(auto) { if (listening || busy) return; stopSpeaking(); buffer = ""; showTranscript("", ""); setState("Opening the microphone…"); setMic("listening"); autoTurn = auto; window.vaani.listenStart(lang, auto); }
+function listen(auto, keepTalking = false) {
+  if (listening) return;
+  if (!keepTalking) { stopSpeaking(); talking = false; heard = ""; }
+  buffer = ""; if (!keepTalking) showTranscript("", "");
+  if (!talking) setState("Opening the microphone…");
+  setMic("listening"); autoTurn = auto; window.vaani.listenStart(lang, auto);
+}
 function startListening() { listen(false); }
 function stopListening() { if (listening) { setState("Catching your last words…"); window.vaani.listenStop(); } }
 function startConversation() { conversation = true; $("mic").classList.add("convo"); listen(true); }
@@ -218,14 +259,20 @@ function endConversation(msg) {
   if (!busy) setState(msg || (SAY_IT[lang] || SAY_IT["en-IN"]));
 }
 $("mic").onclick = () => {
+  if (talking || voiceQueued) { interrupt(); if (!listening) listen(true, true); if (!conversation) { conversation = true; $("mic").classList.add("convo"); } return; } // cut Vaani off and listen
   if (busy) { window.vaani.cancel(); endConversation(); return; }
   if (conversation) { endConversation(); return; }
   if (listening) { stopListening(); return; }
   handsFree ? startConversation() : startListening();
 };
 let spaceDown = false;
-window.addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat && !$("main").hidden && !["INPUT", "SELECT"].includes(document.activeElement?.tagName)) { e.preventDefault(); spaceDown = true; endConversation(); startListening(); } });
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && (talking || voiceQueued)) { e.preventDefault(); interrupt(); return; }
+  if (e.code === "Space" && !e.repeat && !$("main").hidden && !["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) { e.preventDefault(); spaceDown = true; endConversation(); startListening(); }
+});
 window.addEventListener("keyup", (e) => { if (e.code === "Space" && spaceDown) { e.preventDefault(); spaceDown = false; stopListening(); } });
+
+$("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("typedbox").value.trim(); if (!v) return; $("typedbox").value = ""; interrupt(); endConversation(); showTranscript(v, ""); if (busy) { pending = v; return; } ask(v); });
 
 // ---------- asking ----------
 let spokeEarly = false, speech = Promise.resolve();
@@ -250,9 +297,9 @@ async function ask(question, shownAs, opts = {}) {
   if (speakOn && !opts.quiet) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender);
   const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang, !!opts.fresh);
   busy = false; setMic("idle");
-  if (res.cancelled) { setState("Stopped"); return null; }
+  if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending; pending = null; setTimeout(() => ask(q), 50); } return null; }
   if (res.error) { setState("Could not answer"); showError(res.error); if (conversation) endConversation(); return null; }
-  const entry = { question: shownAs || question, asked: question, spec: res.spec, receipts: res.receipts || [], at: Date.now() };
+  const entry = { question: shownAs || question, asked: question, spec: res.spec, receipts: res.receipts || [], tools: res.tools || [], at: Date.now() };
   if (opts.quiet) return entry;
   turns.push({ role: "user", content: question }, { role: "assistant", content: memoryOf(res.spec) });
   while (turns.length > 8) turns.shift();
@@ -260,8 +307,10 @@ async function ask(question, shownAs, opts = {}) {
   if (speakOn && res.spec.say && !spokeEarly) { step("speak", "Speaking…"); speech = speak(String(res.spec.say)); }
   await speech;
   finishSteps(); setState(SAY_IT[lang] || SAY_IT["en-IN"]);
-  // In a conversation, listen again once Vaani has finished talking (a short gap so it does not hear itself).
-  if (conversation) setTimeout(() => { if (conversation && !busy && !listening) listen(true); }, 350);
+  // Something said while Vaani was still working: answer it now.
+  if (pending) { const q = pending; pending = null; setTimeout(() => ask(q), 50); return entry; }
+  // In a conversation, keep listening once Vaani has finished talking.
+  if (conversation) setTimeout(() => { if (conversation && !busy && !listening) listen(true, true); }, 250);
   return entry;
 }
 
@@ -289,7 +338,7 @@ window.addEventListener("focus", loadVoices); // picks up voices downloaded whil
 $("voicesel").onchange = () => { gender = $("voicesel").value; store.set("gender", gender); paintVoice(); window.vaani.prepareVoice(lang, gender); speak(lang === "hi-IN" ? "नमस्ते, मैं वाणी हूँ। आज के आंकड़े सुनने के लिए तैयार हूँ।" : "Hello, I am Vaani. Ask me anything about today's numbers."); };
 $("voicehint").onclick = () => { window.vaani.voiceSettings(); toast("In System Settings, open System voice, then Manage Voices. Under English (India) and Hindi, download the voices marked Premium or Enhanced."); };
 function pickVoice() { paintVoice(); }
-async function speak(text) { const v = bestVoice(); await window.vaani.speak(text, gender, lang, v?.id); }
+async function speak(text) { const v = bestVoice(); voiceQueued++; try { await window.vaani.speak(text, gender, lang, v?.id); } finally { voiceQueued = Math.max(0, voiceQueued - 1); } }
 function stopSpeaking() { window.vaani.speakStop(); }
 
 // ---------- home wall: pinned answers ----------
@@ -371,7 +420,8 @@ function render(entry) {
   const pin = el("button", "ghost", entry.pinned ? "Pinned" : "Pin this"); pin.onclick = async () => { await pinCurrent(); pin.textContent = "Pinned"; };
   const copy = el("button", "ghost", "Copy for sharing"); copy.onclick = () => share(false);
   const teams = el("button", "ghost", "Share in Teams"); teams.onclick = () => share(true);
-  actions.append(el("div", "q", `You asked: “${question}”`), el("span", "sp"), pin, copy, teams);
+  const fix = el("button", "ghost", "Correct this"); fix.onclick = () => openCorrection(entry);
+  actions.append(el("div", "q", `You asked: “${question}”`), el("span", "sp"), pin, copy, teams, fix);
   card.append(actions, el("div", "headline", spec.headline || ""));
   if (spec.say) card.append(el("p", "say", spec.say));
   if (Array.isArray(spec.tiles) && spec.tiles.length) {
@@ -501,4 +551,20 @@ async function uitestDefault() {
   await new Promise((r) => setTimeout(r, 300));
   render({ ...SAMPLE, at: Date.now() });
   return { chart: typeof Chart, rendered: true };
+}
+
+// ---------- "Correct this": a tester says what was wrong; kept with the exact answer for review ----------
+function openCorrection(entry) {
+  const box = el("div", "card correction");
+  const ta = document.createElement("textarea"); ta.id = "correctionbox"; ta.rows = 3; ta.placeholder = "What was wrong, and what should the answer have been?";
+  const save = el("button", "ghost", "Save correction"), cancel = el("button", "ghost", "Cancel");
+  const row = el("div", "follow"); row.append(save, cancel);
+  box.append(el("span", "eyebrow", "Correct this answer"), ta, row, el("p", "fine2", "Saved with the question, the answer, the tools Vaani used and their results. A reviewer checks it before it is used to improve Vaani."));
+  $("board").prepend(box); ta.focus();
+  cancel.onclick = () => box.remove();
+  save.onclick = async () => {
+    if (!ta.value.trim()) { ta.focus(); return; }
+    const r = await window.vaani.saveFeedback({ person: person.label, question: entry.question, spec: entry.spec, receipts: entry.receipts, tools: entry.tools, correction: ta.value.trim() });
+    box.remove(); toast(r.ok ? "Correction saved for review." : "Could not save the correction.");
+  };
 }
