@@ -23,7 +23,8 @@
       "id": "bi_data",
       "kind": "sql_server",
       "name": "Bi_Data (SAP extracts)",
-      "access": "read-only, over the TTK VPN; login details in the project's .env, never in this pack"
+      "env_prefix": "MSSQL",
+      "access": "read-only, over the TTK VPN; the login is read from MSSQL_* settings in the project's .env, never stored in this pack"
     }
   ],
   "metrics": {

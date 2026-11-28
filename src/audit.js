@@ -1,10 +1,11 @@
-// Every tool call is written to logs/audit.jsonl: who, when, which tool, what was asked, what happened.
+// Every tool call is written to the company's audit log (data/companies/<id>/audit.jsonl): who, when, which tool, what was asked, what happened.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import pack from "./company.cjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const AUDIT_FILE = process.env.MSSQL_AUDIT_FILE || path.join(root, "logs/audit.jsonl");
+export const AUDIT_FILE = process.env.MSSQL_AUDIT_FILE || pack.data("audit.jsonl");
 
 export class Blocked extends Error {
   constructor(message, alternative) { super(message); this.alternative = alternative; }
@@ -13,7 +14,7 @@ export class Blocked extends Error {
 export function writeAudit(entry) {
   try {
     fs.mkdirSync(path.dirname(AUDIT_FILE), { recursive: true });
-    fs.appendFileSync(AUDIT_FILE, JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n");
+    fs.appendFileSync(AUDIT_FILE, JSON.stringify({ ts: new Date().toISOString(), company: pack.id, ...entry }) + "\n");
   } catch { /* never let logging break an answer */ }
 }
 

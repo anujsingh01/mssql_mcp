@@ -1,0 +1,66 @@
+{
+  "_label": "FIXTURE: made-up dealers for Northwind Kitchens (demo).",
+  "clock": "2026-11-28T09:00:00+05:30",
+  "people": [
+    {
+      "id": "anita",
+      "name": "Anita Kulkarni",
+      "role": "branch_finance_manager",
+      "branches": [
+        "Northgate"
+      ]
+    },
+    {
+      "id": "owner",
+      "name": "Owner",
+      "role": "policy_admin",
+      "branches": [
+        "*"
+      ]
+    }
+  ],
+  "service_identity": {
+    "id": "svc-finance-agent",
+    "role": "service",
+    "branches": [
+      "Northgate",
+      "Riverside",
+      "Hilltop"
+    ]
+  },
+  "dealers": [
+    {
+      "id": "N-101",
+      "name": "Northgate Cookware House",
+      "branch": "Northgate",
+      "contact": "accounts@northgatecookware.example"
+    },
+    {
+      "id": "N-202",
+      "name": "Malabar Home Stores",
+      "branch": "Hilltop",
+      "contact": "malabar@example.in"
+    }
+  ],
+  "invoices": [
+    {
+      "id": "NW-P-11",
+      "dealer": "N-101",
+      "branch": "Northgate",
+      "amount": 120000,
+      "balance": 120000,
+      "due": "2026-10-25"
+    },
+    {
+      "id": "NW-K-21",
+      "dealer": "N-202",
+      "branch": "Hilltop",
+      "amount": 64000,
+      "balance": 64000,
+      "due": "2026-11-02"
+    }
+  ],
+  "disputes": [],
+  "payments": [],
+  "sent": []
+}

@@ -15,6 +15,13 @@ const SPEAKER = app.isPackaged ? path.join(process.resourcesPath, "vaani-speak")
 // not in the code. Demo sign-in: in the real product people come from the company's work login.
 const PACK = require(path.join(path.dirname(CFG.server), "company.cjs"));
 const { people: PEOPLE, coming: COMING, suggest: SUGGEST, brief: BRIEF } = PACK.json("app.json");
+// The company's own files on this Mac (approved answers, corrections, pins, cases) live in their own folder;
+// device settings, voices and the log stay shared. TTK's files from before are moved in once.
+const CO_DIR = path.join(app.getPath("userData"), "companies", PACK.id);
+fs.mkdirSync(CO_DIR, { recursive: true });
+if (PACK.id === "ttk-prestige") for (const f of fs.readdirSync(app.getPath("userData")).filter((f) => /^(feedback\.jsonl|training-examples\.jsonl|cases\.sqlite|finance-service-state\.json|pins-.*\.json)$/.test(f))) {
+  try { if (!fs.existsSync(path.join(CO_DIR, f))) fs.renameSync(path.join(app.getPath("userData"), f), path.join(CO_DIR, f)); } catch {}
+}
 const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual"];
 const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task",
   "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
@@ -289,7 +296,7 @@ ipcMain.handle("vtt:demo", async (_e, url) => {
 ipcMain.handle("vtt:signout", () => { const s = readSettings(); delete s.vtt; writeSettings(s); for (const b of brains.values()) b.stop(); brains.clear(); return true; });
 
 // ---------- feedback: a tester's correction kept with the exact answer, tools and receipts, for review ----------
-const FEEDBACK = path.join(app.getPath("userData"), "feedback.jsonl");
+const FEEDBACK = path.join(CO_DIR, "feedback.jsonl");
 ipcMain.handle("feedback:save", (_e, f) => {
   const strip = (s) => String(s || "").replace(/\b\d{10}\b/g, "[phone]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]"); // keep personal contact details out
   const row = { id: `fb-${Date.now()}`, at: new Date().toISOString(), person: f.person, question: f.question, answer: f.spec, receipts: f.receipts,
@@ -303,7 +310,7 @@ ipcMain.handle("feedback:save", (_e, f) => {
 // ---------- training examples: answers a person marked correct, kept to teach the company's own model later ----------
 // Each line holds the whole worked example (question, the data steps and the answer), so it can become an
 // example in the instructions or training data for the private model. They stay on this Mac.
-const EXAMPLES = path.join(app.getPath("userData"), "training-examples.jsonl");
+const EXAMPLES = path.join(CO_DIR, "training-examples.jsonl");
 const countExamples = () => { try { return fs.readFileSync(EXAMPLES, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };
 ipcMain.handle("example:save", (_e, f) => {
   const strip = (s) => String(s || "").replace(/\b\d{10}\b/g, "[phone]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]");
@@ -317,7 +324,7 @@ ipcMain.handle("example:save", (_e, f) => {
   return { ok: true, id: row.id, count: countExamples() };
 });
 ipcMain.handle("example:count", () => ({ count: countExamples() }));
-ipcMain.handle("example:show", () => { if (fs.existsSync(EXAMPLES)) shell.showItemInFolder(EXAMPLES); else shell.openPath(app.getPath("userData")); return true; });
+ipcMain.handle("example:show", () => { if (fs.existsSync(EXAMPLES)) shell.showItemInFolder(EXAMPLES); else shell.openPath(CO_DIR); return true; });
 
 // ---------- instant replies: short phrases recorded ahead in the chosen voice, played the moment you ask ----------
 const PHRASES = {
@@ -404,7 +411,7 @@ ipcMain.handle("data:info", async (e) => {
 ipcMain.handle("data:refresh", (e) => { startSync(e.sender); return true; });
 
 // ---------- pinned tiles: each person's own home wall, kept on this Mac ----------
-const pinFile = (personId) => path.join(app.getPath("userData"), `pins-${String(personId).replace(/[^a-z0-9-]/gi, "")}.json`);
+const pinFile = (personId) => path.join(CO_DIR, `pins-${String(personId).replace(/[^a-z0-9-]/gi, "")}.json`);
 const readPins = (personId) => { try { return JSON.parse(fs.readFileSync(pinFile(personId), "utf8")); } catch { return []; } };
 ipcMain.handle("pins:list", (_e, personId) => readPins(personId));
 ipcMain.handle("pins:save", (_e, personId, pin) => {
@@ -450,7 +457,7 @@ ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); return true;
 // USER and LOGNAME let Claude Code find its sign-in in the Mac keychain, however Vaani was opened.
 function claudeEnv() {
   const u = os.userInfo().username, v = vttAuth();
-  return { ...process.env, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
+  return { ...process.env, VAANI_COMPANY: PACK.id, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
     // The key server inherits these and uses them for Voice to Tick tasks (never written to a file).
     ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}) };
 }
@@ -459,7 +466,7 @@ function sessionArgs(person, lang) {
   fs.mkdirSync(work, { recursive: true });
   const mcpFile = path.join(work, `mcp-${person.key}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
-    command: CFG.node, args: [CFG.server], env: { MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
+    command: CFG.node, args: [CFG.server], env: { VAANI_COMPANY: PACK.id, MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
   const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
   const tools = [...(own || person.tools || CERTIFIED), ...TASK_TOOLS].map((t) => `mcp__prestige__${t}`).join(",");
   return { work, args: ["--system-prompt", rules(person, lang), "--disallowedTools", BUILTINS_OFF, "--mcp-config", mcpFile, "--strict-mcp-config",
@@ -572,7 +579,7 @@ class OwnBrain {
       // Qwen 3's "thinking" is switched off: it adds many seconds, and the tools already do the hard work.
       const provider = openAiCompatible({ baseUrl: own.url, model: own.model, apiKey: ownKey() || "none", timeoutMs: 120000, extraBody: { chat_template_kwargs: { enable_thinking: false } } });
       return createAgent({ keyId: p.key, provider, system: rules(p, null), node: CFG.node, allowedTools: [...(mine || p.tools || CERTIFIED), ...TASK_TOOLS],
-        env: { MSSQL_QUERY_TIMEOUT_SECONDS: "180", ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}) } });
+        env: { VAANI_COMPANY: PACK.id, MSSQL_QUERY_TIMEOUT_SECONDS: "180", ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}) } });
     })();
     this.ready.catch((e) => { log("own brain failed to start", e.message); this.dead = true; });
     log("own brain started", { person: personId, url: own.url, model: own.model });
@@ -604,7 +611,7 @@ const usingOwn = () => { const s = readSettings(); return s.brain === "own" && !
 // userData, so they survive a restart. The planner uses whichever brain Settings has chosen.
 const AGENTS_DIR = path.join(path.dirname(CFG.server), "../agents");
 const agentsImport = (f) => import(require("node:url").pathToFileURL(path.join(AGENTS_DIR, f)).href);
-const CASE_FILES = () => [path.join(app.getPath("userData"), "cases.sqlite"), path.join(app.getPath("userData"), "finance-service-state.json")];
+const CASE_FILES = () => [path.join(CO_DIR, "cases.sqlite"), path.join(CO_DIR, "finance-service-state.json")];
 let casesReady = null;
 function cases() {
   if (!casesReady) casesReady = (async () => {
@@ -671,7 +678,7 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
   fs.mkdirSync(work, { recursive: true });
   const mcpFile = path.join(work, `mcp-${person.key}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
-    command: CFG.node, args: [CFG.server], env: { MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
+    command: CFG.node, args: [CFG.server], env: { VAANI_COMPANY: PACK.id, MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
   const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
   const tools = [...(own || person.tools || CERTIFIED), ...TASK_TOOLS].map((t) => `mcp__prestige__${t}`).join(",");
   const past = (history || []).slice(-6).map((t) => `${t.role === "user" ? "Earlier question" : "Your earlier answer"}: ${t.content}`).join("\n");

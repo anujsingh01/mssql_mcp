@@ -1,0 +1,50 @@
+{
+  "_note": "MADE-UP DEMO COMPANY.",
+  "people": {
+    "owner": {
+      "label": "Owner",
+      "key": "owner",
+      "scope": "Everything (demo company)"
+    },
+    "finance": {
+      "label": "Head of Finance",
+      "key": "finance",
+      "scope": "All branches (demo company)"
+    },
+    "branch-northgate": {
+      "label": "Northgate branch manager",
+      "key": "branch-northgate",
+      "scope": "Northgate only (demo company)"
+    },
+    "channel-online": {
+      "label": "Online channel head",
+      "key": "channel-online",
+      "scope": "Online only (demo company)"
+    }
+  },
+  "coming": [],
+  "suggest": {
+    "owner": [
+      "How are sales this year against last year?",
+      "Which branch is growing fastest?"
+    ],
+    "finance": [
+      "Are we above or below budget this year?",
+      "How is revenue this month?"
+    ],
+    "branch-northgate": [
+      "How is Northgate doing this year?",
+      "Which Northgate customers stopped buying?"
+    ],
+    "channel-online": [
+      "How is Online doing this year?",
+      "Top online customers this month."
+    ]
+  },
+  "brief": {
+    "owner": "Give me my morning brief: revenue this month and this year against last year.",
+    "finance": "Give me my morning brief: revenue against last year and budget.",
+    "branch-northgate": "Give me my morning brief: Northgate's sales this month against last year.",
+    "channel-online": "Give me my morning brief: Online revenue this month against last year."
+  }
+}

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import pack from "../src/company.cjs";
 
 process.removeAllListeners("warning"); // node:sqlite prints an "experimental" notice on stderr
 const { DatabaseSync } = await import("node:sqlite");
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS receipts (n INTEGER PRIMARY KEY AUTOINCREMENT, proposal_id TEXT, at TEXT, outcome TEXT, provider_ref TEXT, detail TEXT);
 `;
 
-export function openStore(file = process.env.VAANI_CASES_DB || path.join(root, "data/cases.sqlite")) {
+export function openStore(file = process.env.VAANI_CASES_DB || pack.data("cases.sqlite")) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);

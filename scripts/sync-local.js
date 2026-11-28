@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The morning copy: pulls sales from SQL Server, already shaped by the golden rules, into a small local
-// database (data/local.sqlite), so questions answer in about a second and still work without the VPN.
+// database (data/companies/<id>/local.sqlite), so questions answer in about a second and still work without the VPN.
 //   node scripts/sync-local.js           -> refresh (full copy the first time, then the last 2 months)
 //   node scripts/sync-local.js --full    -> rebuild everything
 // Prints one JSON line per step so the app can show progress.
@@ -9,7 +9,8 @@ if (process.argv.includes("--info")) {
   process.removeAllListeners("warning");
   const { DatabaseSync } = await import("node:sqlite");
   const fsI = await import("node:fs"); const pathI = await import("node:path"); const { fileURLToPath: f2p } = await import("node:url");
-  const file = process.env.VAANI_LOCAL_DB || pathI.join(pathI.resolve(pathI.dirname(f2p(import.meta.url)), ".."), "data/local.sqlite");
+  const { createRequire } = await import("node:module");
+  const file = process.env.VAANI_LOCAL_DB || createRequire(import.meta.url)("../src/company.cjs").data("local.sqlite");
   if (!fsI.existsSync(file)) { console.log(JSON.stringify({ exists: false })); process.exit(0); }
   const d = new DatabaseSync(file, { readOnly: true });
   const m = Object.fromEntries(d.prepare("SELECT k, v FROM meta").all().map((r) => [r.k, r.v]));
@@ -24,9 +25,13 @@ const { fileURLToPath } = await import("node:url");
 const { DatabaseSync } = await import("node:sqlite");
 const { runReadOnly } = await import("../src/db.js");
 const { KEPT, LINE } = await import("../src/golden.js");
+const { FACT, META, finishCopy } = await import("../src/copy-schema.js");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const FILE = process.env.VAANI_LOCAL_DB || path.join(root, "data/local.sqlite");
+const { createRequire } = await import("node:module");
+const pack = createRequire(import.meta.url)("../src/company.cjs");
+if (!pack.live) { console.log(JSON.stringify({ step: "skipped", reason: `${pack.company.name} has no live database to copy from.` })); process.exit(0); }
+const FILE = process.env.VAANI_LOCAL_DB || pack.data("local.sqlite"); // this company's copy only
 const START = "2025-04-01"; // last financial year onwards: enough for year-on-year and 12-month customer history
 const say = (o) => console.log(JSON.stringify(o));
 const t0 = Date.now();
@@ -37,8 +42,7 @@ const full = process.argv.includes("--full") || !fs.existsSync(FILE);
 if (full) { fs.rmSync(tmp, { force: true }); } else { fs.copyFileSync(FILE, tmp); }
 const db = new DatabaseSync(tmp);
 db.exec(`PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
-  CREATE TABLE IF NOT EXISTS fact (d INTEGER, b TEXT, c TEXT, p TEXT, t TEXT, o TEXT, q REAL, r REAL, rp REAL, np INTEGER, fq REAL);
-  CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);`);
+  ${FACT}; ${META};`);
 
 // Months to pull: everything on a full build, otherwise the last two months (late edits land there).
 const today = new Date(); const months = [];
@@ -95,15 +99,7 @@ for (const [name, [sql, cols]] of Object.entries(dims)) {
 // The budget's months must be the 12 months of a financial year; a different date layout would break the mapping above.
 { const bm = db.prepare("SELECT ym, COUNT(*) AS n FROM budget GROUP BY ym ORDER BY ym").all(); say({ step: "budget", months: bm.map((x) => x.ym), ok: bm.length === 12 && bm.every((x) => x.ym % 100 >= 1 && x.ym % 100 <= 12) }); }
 
-// The joined view, and a small pre-summed table for questions that need no product, customer or rep detail.
-db.exec(`DROP VIEW IF EXISTS v;
-  CREATE VIEW v AS SELECT f.d, f.q, f.r, f.rp, f.np, f.fq, f.o AS org, f.t AS tso, f.c AS customer_code, f.p AS product_code,
-    b.name AS branch, b.region AS region, COALESCE(NULLIF(cu.channel, ''), CASE WHEN f.o = 'EXP' THEN 'Exports' END) AS channel,
-    pr.segment AS segment, pr.category AS category, pr.bcat AS bcat, pr.name AS product, cu.name AS customer
-  FROM fact f LEFT JOIN branch b ON b.code = f.b LEFT JOIN customer cu ON cu.code = f.c LEFT JOIN product pr ON pr.code = f.p;
-  DROP TABLE IF EXISTS cube;
-  CREATE TABLE cube AS SELECT d, org, branch, region, channel, segment, category, SUM(q) AS q, SUM(r) AS r FROM v GROUP BY d, org, branch, region, channel, segment, category;
-  CREATE INDEX IF NOT EXISTS fact_d ON fact (d); CREATE INDEX IF NOT EXISTS fact_c ON fact (c, d); CREATE INDEX cube_d ON cube (d);`);
+finishCopy(db); // the joined view and the pre-summed table (shared with the demo copy)
 const asOf = db.prepare("SELECT MAX(d) AS d FROM fact").get().d;
 const iso = (n) => `${String(n).slice(0, 4)}-${String(n).slice(4, 6)}-${String(n).slice(6, 8)}`;
 const setMeta = db.prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)");

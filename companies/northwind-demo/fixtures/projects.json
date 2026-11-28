@@ -1,0 +1,79 @@
+{
+  "_note": "MADE-UP DEMO DATA for Northwind Kitchens (demo).",
+  "clock": "2026-11-27",
+  "projects": [
+    {
+      "id": "KS",
+      "name": "Hilltop Showroom Fit-out",
+      "type": "installation",
+      "branch": "Hilltop",
+      "readers": [
+        "owner",
+        "finance"
+      ],
+      "writers": [
+        "owner"
+      ],
+      "members": [
+        {
+          "id": "u-arun",
+          "name": "Asha Nair",
+          "role": "Installation lead, Hilltop",
+          "active": true
+        },
+        {
+          "id": "u-kavya",
+          "name": "Rohan Pillai",
+          "role": "Site coordinator, Hilltop",
+          "active": true
+        }
+      ],
+      "milestones": [
+        {
+          "id": "KS-M1",
+          "name": "Site survey done",
+          "due": "2026-10-30",
+          "status": "done",
+          "doneOn": "2026-10-29"
+        },
+        {
+          "id": "KS-M2",
+          "name": "Modular kitchen units installed at the Hilltop showroom",
+          "due": "2026-11-20",
+          "status": "open"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "KS-12",
+          "title": "Install modular kitchen units at the Hilltop showroom",
+          "assigneeId": "u-arun",
+          "status": "blocked",
+          "waitingFor": "material",
+          "materialRef": "MAT-4471 (hob and chimney sets, 18 units)",
+          "due": "2026-11-20"
+        }
+      ],
+      "updates": [
+        {
+          "at": "2026-11-12T10:30:00+05:30",
+          "by": "Kavya Joshi",
+          "text": "Material MAT-4471 ordered from the Bangalore warehouse."
+        },
+        {
+          "at": "2026-11-18T16:05:00+05:30",
+          "by": "Arun Mehra",
+          "text": "Installation team ready. Waiting for material MAT-4471."
+        },
+        {
+          "at": "2026-11-21T09:40:00+05:30",
+          "by": "Kavya Joshi",
+          "kind": "delivery",
+          "text": "Delivery update for MAT-4471: in transit, dispatch date not given.",
+          "dispatchDate": null
+        }
+      ],
+      "delayReason": null
+    }
+  ]
+}

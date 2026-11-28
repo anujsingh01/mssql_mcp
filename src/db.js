@@ -2,23 +2,30 @@ import sql from "mssql";
 import dotenv from "dotenv";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import pack from "./company.cjs";
 
 // Load .env from the project root no matter where node was started from.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 dotenv.config({ path: path.join(root, ".env"), quiet: true });
 
+// Each company names its database in its pack, with the prefix of its settings in .env (TTK: MSSQL_*).
+// A company without a live database gets a clear refusal, never another company's connection.
+const source = (pack.company.sources || []).find((s) => s.kind === "sql_server");
+const P = source?.env_prefix || null;
+const envv = (name) => (P ? process.env[`${P}_${name}`] : undefined);
 function need(name) {
-  const v = process.env[name];
-  if (!v) throw new Error(`Missing ${name} in .env (see .env.example)`);
+  if (!P) throw new Error(`${pack.company.name} has no live database connected. Its answers come from its copy.`);
+  const v = envv(name);
+  if (!v) throw new Error(`Missing ${P}_${name} in .env (see .env.example)`);
   return v;
 }
 
 export const settings = {
-  host: process.env.MSSQL_HOST || "10.225.132.35",
-  port: Number(process.env.MSSQL_PORT || 1433),
-  user: () => need("MSSQL_USER"),
-  password: () => need("MSSQL_PASSWORD"),
-  database: process.env.MSSQL_DATABASE || "master",
+  host: envv("HOST") || (P === "MSSQL" ? "10.225.132.35" : undefined),
+  port: Number(envv("PORT") || 1433),
+  user: () => need("USER"),
+  password: () => need("PASSWORD"),
+  database: envv("DATABASE") || "master",
   maxRows: Number(process.env.MSSQL_MAX_ROWS || 500),
   timeoutMs: Number(process.env.MSSQL_QUERY_TIMEOUT_SECONDS || 30) * 1000,
 };
@@ -28,7 +35,7 @@ let poolPromise = null;
 export function getPool() {
   if (!poolPromise) {
     poolPromise = new sql.ConnectionPool({
-      server: settings.host,
+      server: settings.host || need("HOST"),
       port: settings.port,
       user: settings.user(),
       password: settings.password(),

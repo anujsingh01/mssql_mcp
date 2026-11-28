@@ -1,15 +1,16 @@
-// Answers the five sales questions from the morning copy (data/local.sqlite) instead of SQL Server.
+// Answers the five sales questions from the company's morning copy (data/companies/<id>/local.sqlite) instead of SQL Server.
 // Same rules, same shapes as certified.js; about a second instead of ten to twenty.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Blocked } from "./audit.js";
 import { round, growth, crore } from "./golden.js";
+import pack from "./company.cjs";
 
 process.removeAllListeners("warning"); // node:sqlite prints an "experimental" notice on stderr
 const { DatabaseSync } = await import("node:sqlite");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const FILE = process.env.VAANI_LOCAL_DB || path.join(root, "data/local.sqlite");
+const FILE = process.env.VAANI_LOCAL_DB || pack.data("local.sqlite"); // this company's copy only
 
 let db = null, openedMtime = 0;
 function open() {

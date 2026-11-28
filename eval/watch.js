@@ -16,7 +16,7 @@ const { rules, LANG_NAMES } = createRequire(import.meta.url)("../brain/rules.cjs
 const pack = createRequire(import.meta.url)("../src/company.cjs");
 const KEYS = pack.json("keys.json");
 const STATE = path.join(os.tmpdir(), `vaani-watch-projects-${process.pid}.json`); // demo project changes stay in a throwaway file
-const ENV = { VAANI_PROJECTS_STATE: STATE, MSSQL_QUERY_TIMEOUT_SECONDS: "240" };
+const ENV = { VAANI_COMPANY: pack.id, VAANI_PROJECTS_STATE: STATE, MSSQL_QUERY_TIMEOUT_SECONDS: "240" };
 const C = { dim: "\x1b[2m", b: "\x1b[1m", blue: "\x1b[34m", green: "\x1b[32m", yellow: "\x1b[33m", red: "\x1b[31m", cyan: "\x1b[36m", off: "\x1b[0m" };
 const say = (icon, color, text) => console.log(`${color}${icon}  ${text}${C.off}`);
 const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;

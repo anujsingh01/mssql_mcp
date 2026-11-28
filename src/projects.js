@@ -1,5 +1,5 @@
 // Projects: a clearly labelled STAND-IN (made-up data) until Voice to Tick has projects.
-// The seed is the company pack's fixtures/projects.json; writes go to data/projects-state.json so the seed never changes.
+// The seed is the company pack's fixtures/projects.json; writes go to the company's data folder so the seed never changes.
 // Every answer says FIXTURE. To use a real project system, replace the adapter below (read, write, find)
 // with calls to that system; the tools, checks and receipts stay the same.
 import fs from "node:fs";
@@ -12,7 +12,7 @@ import pack from "./company.cjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = pack.file("fixtures/projects.json");
-const STATE = process.env.VAANI_PROJECTS_STATE || path.join(root, "data/projects-state.json");
+const STATE = process.env.VAANI_PROJECTS_STATE || pack.data("projects-state.json");
 const LABEL = "FIXTURE: made-up project data, a stand-in until Voice to Tick has projects.";
 
 // ---------- the adapter (swap this for the real project system) ----------

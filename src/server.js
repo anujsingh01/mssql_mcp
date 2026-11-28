@@ -3,6 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { loadKey } from "./keys.js";
+import pack from "./company.cjs";
 import { registerCertified } from "./certified.js";
 import { registerOwnerTools } from "./owner-tools.js";
 import { registerSupply } from "./supply.js";
@@ -13,7 +14,7 @@ import { registerProjects } from "./projects.js";
 
 const key = loadKey(); // throws, and the server does not start, if the key is missing or unknown
 
-const instructions = `You are answering for: ${key.label}. ${key.note || ""}
+const instructions = `You are answering for: ${key.label} at ${pack.company.name}. ${key.note || ""}
 How to answer:
 - Use the certified tools for business questions. Every tool result carries a "receipt".
 - Lead with the plain answer in one or two sentences, in Indian number style (lakh, crore).
@@ -23,7 +24,7 @@ How to answer:
   ? "\n- This is the owner key: free SQL (run_query), the watchdog and the audit log are also available."
   : "\n- This key has no free SQL. Do not try to work around a block."}`;
 
-const server = new McpServer({ name: `prestige-${key.id}`, version: "0.2.0" }, { instructions });
+const server = new McpServer({ name: `${pack.id}-${key.id}`, version: "0.2.0" }, { instructions });
 const owner = key.role === "owner";
 if (owner || key.toolset === "sales") { registerCertified(server, key); registerInsight(server, key); }
 if (owner || key.toolset === "supply") registerSupply(server, key);

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { audited, Blocked } from "./audit.js";
 import * as local from "./local.js";
+import pack from "./company.cjs";
 import { resolveBranches } from "./keys.js";
 import {
   fromFor, cachedQuery, KEPT, LINE, DIMS, BRANCH_UNIVERSE, IN_WINDOWS, IS_CY,
@@ -34,7 +35,7 @@ export function registerCertified(server, key) {
   const tool = (name, def, fn, fromCopy) => server.registerTool(name, def, audited(key, name, async (args) => {
     const info = process.env.VAANI_LIVE_ONLY ? null : local.localInfo();
     const copyCovers = info && (!args.as_of || args.as_of <= info.data_as_of);
-    if (copyCovers && (local.localIsFresh() || process.env.VAANI_LOCAL_ONLY)) return stamp(fromCopy(args, info), info, false);
+    if (copyCovers && (local.localIsFresh() || process.env.VAANI_LOCAL_ONLY || !pack.live)) return stamp(fromCopy(args, info), info, false);
     try {
       await resolveBranches(key);
       return stamp(await fn(args), null, false);

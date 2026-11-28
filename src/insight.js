@@ -1,5 +1,5 @@
 // Insight questions for the sales keys: a month-by-month trend and a month-end forecast.
-// They read the morning copy (data/local.sqlite); the key's row filter applies as everywhere else.
+// They read the company's morning copy; the key's row filter applies as everywhere else.
 import { z } from "zod";
 import { audited } from "./audit.js";
 import { RULES_VERSION, hiddenBy } from "./golden.js";

@@ -6,12 +6,13 @@ import { fileURLToPath } from "node:url";
 import pack from "../src/company.cjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dir = path.join(root, "eval/results");
+const dir = path.join(root, "eval/results", pack.id); // each company's scorecard from its own results only
 const KEYS = pack.json("keys.json");
 const CASES = pack.json("tests/cases.json");
 
 export function buildReport() {
   // Latest run for each model (file names end in the run time, so the last one sorted wins).
+  fs.mkdirSync(dir, { recursive: true });
   const latest = {};
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) latest[f.replace(/-\d{4}-\d\d-\d\dT.*$/, "")] = f;
   const runs = Object.values(latest).map((f) => ({ file: f, ...JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) }))

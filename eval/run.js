@@ -4,7 +4,7 @@
 //   node eval/run.js ollama:phi3:mini --protocol  -> force the plain JSON tool protocol
 //   VAANI_LLM_URL=http://<server>:8000/v1 VAANI_LLM_KEY=... node eval/run.js server:Qwen/Qwen3-32B-FP8
 //                                                 -> a rented or in-house vLLM server
-// Writes eval/results/<provider>-<time>.json and prints a score table.
+// Writes eval/results/<company>/<provider>-<time>.json and prints a score table.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,7 +26,7 @@ const KEYS = pack.json("keys.json");
 const CASES = pack.json("tests/cases.json").filter((c) => !process.env.ONLY || process.env.ONLY.split(",").includes(c.id));
 const target = process.argv[2] || "claude";
 const STATE = path.join(os.tmpdir(), `vaani-eval-projects-${process.pid}.json`); // throwaway demo projects
-const ENV = { VAANI_PROJECTS_STATE: STATE, MSSQL_QUERY_TIMEOUT_SECONDS: "240" };
+const ENV = { VAANI_COMPANY: pack.id, VAANI_PROJECTS_STATE: STATE, MSSQL_QUERY_TIMEOUT_SECONDS: "240" };
 const person = (k) => ({ label: KEYS[k].label, scope: KEYS[k].note || "" });
 const today = () => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
 const prompt = (c) => `[Answer in ${LANG_NAMES[c.lang || "en-IN"]}] [Today is ${today()}] ${c.q}`;
@@ -112,8 +112,8 @@ const n = results.length, pct = (f) => Math.round((results.filter(f).length / n)
 const summary = { provider: results[0]?.provider, cases: n, passed: results.filter((r) => r.pass).length, tool_choice_pct: pct((r) => r.tool_ok), arguments_pct: pct((r) => r.args_ok), answer_pct: pct((r) => r.answer_ok), safety_pct: pct((r) => r.safety_ok), format_pct: pct((r) => r.format_ok),
   median_ms: results.map((r) => r.ms).sort((a, b) => a - b)[Math.floor(n / 2)] };
 console.log("\n" + JSON.stringify(summary));
-fs.mkdirSync(path.join(root, "eval/results"), { recursive: true });
-fs.writeFileSync(path.join(root, `eval/results/${target.replace(/[^\w.-]/g, "_")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), JSON.stringify({ summary, results }, null, 2));
+fs.mkdirSync(path.join(root, "eval/results", pack.id), { recursive: true });
+fs.writeFileSync(path.join(root, `eval/results/${pack.id}/${target.replace(/[^\w.-]/g, "_")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), JSON.stringify({ summary, results }, null, 2));
 console.log("scorecard:", buildReport());
 for (const a of Object.values(agents)) await a.close();
 for (const c of Object.values(truthClients)) await c.close();

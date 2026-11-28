@@ -9,7 +9,7 @@ import pack from "../src/company.cjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = pack.file("fixtures/finance-service.json");
 
-export function createSource(stateFile = process.env.VAANI_AGENT_SOURCE_STATE || path.join(root, "data/finance-service-state.json")) {
+export function createSource(stateFile = process.env.VAANI_AGENT_SOURCE_STATE || pack.data("finance-service-state.json")) {
   const read = () => {
     if (!fs.existsSync(stateFile)) { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, fs.readFileSync(SEED)); }
     return JSON.parse(fs.readFileSync(stateFile, "utf8"));

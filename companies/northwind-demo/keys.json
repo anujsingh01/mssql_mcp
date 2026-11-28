@@ -1,0 +1,28 @@
+{
+  "owner": {
+    "label": "Owner",
+    "role": "owner",
+    "note": "Sees every row and every tool for Northwind Kitchens (demo)."
+  },
+  "finance": {
+    "label": "Head of Finance",
+    "role": "department",
+    "note": "Sees all branches and channels of Northwind Kitchens (demo)."
+  },
+  "branch-northgate": {
+    "label": "Northgate branch manager",
+    "role": "branch",
+    "branches": [
+      "Northgate"
+    ],
+    "note": "Sees only the Northgate branch."
+  },
+  "channel-online": {
+    "label": "Online channel head",
+    "role": "scoped",
+    "channels": [
+      "Online"
+    ],
+    "note": "Sees only Online customers."
+  }
+}
