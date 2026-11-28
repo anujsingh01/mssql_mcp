@@ -1,0 +1,27 @@
+{
+  "_label": "FIXTURE: made-up dealers, invoices and disputes for the department-agent demo. TTK's database has no receivables data yet.",
+  "clock": "2026-11-28T09:00:00+05:30",
+  "people": [
+    { "id": "priya", "name": "Priya Raman", "role": "branch_finance_manager", "branches": ["Chennai"] },
+    { "id": "arjun", "name": "Arjun Rao", "role": "branch_finance_manager", "branches": ["Bangalore"] },
+    { "id": "meena", "name": "Meena Iyer", "role": "service_manager", "branches": ["Chennai", "Bangalore", "Hyderabad"] },
+    { "id": "owner", "name": "Owner", "role": "policy_admin", "branches": ["*"] },
+    { "id": "ravi", "name": "Ravi Kumar", "role": "sales_executive", "branches": ["Chennai"] }
+  ],
+  "service_identity": { "id": "svc-finance-agent", "role": "service", "branches": ["Chennai", "Bangalore", "Hyderabad"] },
+  "dealers": [
+    { "id": "D-2101", "name": "Sri Balaji Agencies", "branch": "Chennai", "contact": "accounts@sribalaji.example" },
+    { "id": "D-2144", "name": "Lakshmi Home Needs", "branch": "Chennai", "contact": "lakshmi.home@example.in" },
+    { "id": "D-3310", "name": "Vijay Kitchen World", "branch": "Bangalore", "contact": "vkw.accounts@example.in" }
+  ],
+  "invoices": [
+    { "id": "INV-C-104", "dealer": "D-2101", "branch": "Chennai", "amount": 240000, "balance": 240000, "due": "2026-10-14" },
+    { "id": "INV-C-118", "dealer": "D-2144", "branch": "Chennai", "amount": 96500, "balance": 96500, "due": "2026-10-30" },
+    { "id": "INV-B-207", "dealer": "D-3310", "branch": "Bangalore", "amount": 158000, "balance": 158000, "due": "2026-10-20" }
+  ],
+  "disputes": [
+    { "id": "SR-5531", "invoice": "INV-C-104", "branch": "Chennai", "status": "open", "opened": "2026-10-20", "note": "Dealer reports 40 pressure cookers delivered with dented lids." }
+  ],
+  "payments": [],
+  "sent": []
+}

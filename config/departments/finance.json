@@ -1,0 +1,13 @@
+{
+  "id": "finance",
+  "name": "Finance",
+  "goal": "Collect overdue dealer payments without chasing dealers who have an open delivery or product dispute.",
+  "triggers": ["scheduled:morning_overdue_check", "event:payment_posted", "event:dispute_resolved", "request:employee"],
+  "owner": { "role": "Head of Finance", "name": "to confirm" },
+  "branches": ["Chennai", "Bangalore", "Hyderabad"],
+  "read_tools": ["read_invoice", "read_payments", "ask_service_dispute_status"],
+  "proposed_actions": ["schedule_recheck", "create_internal_task", "send_payment_reminder", "put_on_credit_hold", "write_off_balance", "change_credit_limit"],
+  "approval_role": "branch_finance_manager",
+  "escalation": { "role": "Head of Finance", "after_hours": 48 },
+  "closure": "The invoice balance is zero in the ledger."
+}

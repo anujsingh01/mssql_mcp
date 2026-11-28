@@ -1,0 +1,13 @@
+{
+  "id": "service",
+  "name": "Service",
+  "goal": "Answer dispute questions from other departments with evidence, and report when a dispute is resolved.",
+  "triggers": ["handoff:dispute_status", "event:ticket_updated", "request:employee"],
+  "owner": { "role": "Service head", "name": "to confirm" },
+  "branches": ["Chennai", "Bangalore", "Hyderabad"],
+  "read_tools": ["read_dispute"],
+  "proposed_actions": ["report_dispute_status", "close_ticket"],
+  "approval_role": "service_manager",
+  "escalation": { "role": "Service head", "after_hours": 24 },
+  "closure": "The question is answered, or the dispute is resolved and Finance is told."
+}

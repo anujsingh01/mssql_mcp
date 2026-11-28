@@ -1,0 +1,17 @@
+{
+  "_note": "Starting rules, loaded once into the case store as version 1. After that, rules change only through a policy administrator, and every change is kept.",
+  "rules": [
+    { "agent": "finance", "action": "read_invoice", "branches": "*", "mode": "auto" },
+    { "agent": "finance", "action": "read_payments", "branches": "*", "mode": "auto" },
+    { "agent": "finance", "action": "ask_service_dispute_status", "branches": "*", "mode": "auto" },
+    { "agent": "finance", "action": "schedule_recheck", "branches": "*", "mode": "auto" },
+    { "agent": "finance", "action": "create_internal_task", "branches": "*", "mode": "auto" },
+    { "agent": "finance", "action": "send_payment_reminder", "branches": "*", "mode": "review" },
+    { "agent": "finance", "action": "put_on_credit_hold", "branches": "*", "mode": "review" },
+    { "agent": "finance", "action": "write_off_balance", "branches": "*", "mode": "block" },
+    { "agent": "finance", "action": "change_credit_limit", "branches": "*", "mode": "block" },
+    { "agent": "service", "action": "read_dispute", "branches": "*", "mode": "auto" },
+    { "agent": "service", "action": "report_dispute_status", "branches": "*", "mode": "auto" },
+    { "agent": "service", "action": "close_ticket", "branches": "*", "mode": "review" }
+  ]
+}
