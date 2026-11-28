@@ -615,6 +615,60 @@ class OwnBrain {
   stop() { this.dead = true; this.ready.then((a) => a.close()).catch(() => {}); }
 }
 const usingOwn = () => { const s = readSettings(); return s.brain === "own" && !!s.own?.url; };
+
+// ---------- department cases: the Finance + Service demo on made-up data, with the manager inbox ----------
+// The case runner lives in ../agents (shared with the tests). Cases and the demo's made-up ledger are kept in
+// userData, so they survive a restart. The planner uses whichever brain Settings has chosen.
+const AGENTS_DIR = path.join(path.dirname(CFG.server), "../agents");
+const agentsImport = (f) => import(require("node:url").pathToFileURL(path.join(AGENTS_DIR, f)).href);
+const CASE_FILES = () => [path.join(app.getPath("userData"), "cases.sqlite"), path.join(app.getPath("userData"), "finance-service-state.json")];
+let casesReady = null;
+function cases() {
+  if (!casesReady) casesReady = (async () => {
+    const [{ createRuntime }, { openStore }, { createSource }] = await Promise.all(["runtime.js", "store.js", "source.js"].map(agentsImport));
+    const [db, src] = CASE_FILES();
+    return createRuntime({ store: openStore(db), source: createSource(src) });
+  })();
+  return casesReady;
+}
+async function casePlanner() {
+  const { createPlanner } = await agentsImport("planner.js");
+  if (!usingOwn()) return createPlanner({ kind: "claude", claudePath: CFG.claude, env: claudeEnv(), model: CFG.model });
+  const { openAiCompatible } = await import(require("node:url").pathToFileURL(path.join(BRAIN_DIR, "providers.js")).href);
+  const own = readSettings().own;
+  return createPlanner({ kind: "provider", provider: openAiCompatible({ baseUrl: own.url, model: own.model, apiKey: ownKey() || "none", extraBody: { chat_template_kwargs: { enable_thinking: false } } }) });
+}
+async function caseDemo(rt) { const { createDemo } = await agentsImport("demo.js"); return createDemo({ rt, planner: await casePlanner() }); }
+ipcMain.handle("cases:state", async (_e, personId) => {
+  const rt = await cases(), me = rt.source.person(personId);
+  const list = rt.store.all("SELECT id FROM cases ORDER BY department, id").map((r) => rt.getCase(r.id))
+    .map((c) => ({ ...c, last: rt.history(c.id).at(-1) || null }));
+  return { label: rt.source.label, now: rt.source.now(), me, people: rt.source.people().filter((p) => p.role !== "sales_executive"),
+    demo: (await caseDemo(rt)).state(), cases: list,
+    inbox: rt.inbox(personId).map((x) => ({ ...x, history: rt.history(x.case.id) })),
+    rules: me?.role === "policy_admin" ? rt.rules() : null, actions: rt.charters.finance.proposed_actions, branches: rt.charters.finance.branches };
+});
+ipcMain.handle("cases:history", async (_e, caseId) => (await cases()).history(caseId));
+ipcMain.handle("cases:step", async () => {
+  const rt = await cases();
+  try { return await (await caseDemo(rt)).next(); } catch (e) { log("case demo step failed", e.message); return { error: e.message }; }
+});
+// Approve once, then the executor re-checks the rules and the record and acts once.
+ipcMain.handle("cases:approve", async (_e, { personId, proposalId, payloadHash }) => {
+  const rt = await cases(), a = rt.approve(proposalId, personId, { payload_hash: payloadHash });
+  if (!a.ok) return a;
+  const x = rt.execute(proposalId, rt.source.serviceIdentity());
+  log("case approved", { proposalId, personId, executed: x.executed });
+  return { ok: true, ...x };
+});
+ipcMain.handle("cases:reject", async (_e, { personId, proposalId, reason }) => (await cases()).reject(proposalId, personId, reason));
+ipcMain.handle("cases:policy", async (_e, { personId, action, branches, mode, reason }) => (await cases()).setRule({ adminId: personId, agent: "finance", action, branches, mode, reason }));
+ipcMain.handle("cases:reset", async () => {
+  if (casesReady) { try { (await casesReady).store.close(); } catch {} casesReady = null; }
+  for (const f of CASE_FILES()) fs.rmSync(f, { force: true });
+  log("case demo reset");
+  return true;
+});
 const brains = new Map();
 let brain = null;
 function warmFor(personId) {

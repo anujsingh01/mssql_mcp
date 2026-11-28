@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="vendor/chart.umd.js"></script>
 <script src="renderer.js" defer></script>
+<script src="cases.js" defer></script>
 </head>
 <body>
 <div class="drag"></div>
@@ -33,6 +34,7 @@
     <label class="ghost select">Voice <select id="voicesel" aria-label="Voice"><option value="female">Female</option><option value="male">Male</option></select></label>
     <button class="ghost linkish" id="voicehint" hidden>Get better voices</button>
     <button class="ghost" id="speakbtn" aria-pressed="true">Speak: on</button>
+    <button class="ghost" id="casesbtn">Cases</button>
     <button class="ghost" id="settingsbtn">Settings</button>
     <button class="ghost" id="switchbtn">Switch</button>
   </header>
@@ -64,6 +66,47 @@
     </aside>
   </div>
   <div class="toast" id="toast" hidden role="status"></div>
+
+  <div class="overlay" id="cases" hidden>
+    <section class="panel wide" role="dialog" aria-label="Cases">
+      <div class="panelhead"><h2>Cases <span class="chip">Finance + Service demo</span></h2><button class="ghost" id="closecases">Close</button></div>
+      <p class="fine2" id="caselabel"></p>
+      <div class="row"><label>Acting as <select id="caseperson"></select></label><span class="sp"></span><button class="ghost" id="casereset">Start over</button></div>
+
+      <div class="field">
+        <span class="eyebrow">The Sri Balaji case, step by step</span>
+        <ol class="stages" id="casestages"></ol>
+        <div class="row"><button class="primary" id="casestep">Play next step</button><span class="fine2" id="casebusy"></span></div>
+      </div>
+
+      <div class="field">
+        <span class="eyebrow" id="inboxtitle">Waiting for your decision</span>
+        <div id="caseinbox" class="inbox"></div>
+      </div>
+
+      <div class="field">
+        <span class="eyebrow">What happened so far (newest first)</span>
+        <div id="caselog" class="caselog"></div>
+      </div>
+
+      <div class="field">
+        <span class="eyebrow">All cases</span>
+        <div id="caselist" class="caselist"></div>
+      </div>
+
+      <div class="field" id="policybox" hidden>
+        <span class="eyebrow">Change standing policy (policy administrators only)</span>
+        <div id="ruletable" class="caselist"></div>
+        <div class="row">
+          <select id="ruleaction"></select>
+          <select id="rulebranch"><option value="*">All branches</option></select>
+          <select id="rulemode"><option value="review">Review</option><option value="auto">Auto</option><option value="block">Block</option></select>
+        </div>
+        <div class="row"><input type="text" id="rulereason" placeholder="Reason for the change (required)" spellcheck="false"><button class="ghost" id="rulesave">Save rule</button></div>
+        <p class="fine2" id="rulestatus">A new Block applies at once and cancels matching proposals still waiting.</p>
+      </div>
+    </section>
+  </div>
 
   <div class="overlay" id="settings" hidden>
     <section class="panel" role="dialog" aria-label="Settings">

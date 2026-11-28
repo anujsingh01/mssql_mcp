@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_key
 CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, case_id TEXT, agent TEXT, action TEXT, branch TEXT, record_id TEXT,
   payload TEXT, payload_hash TEXT, evidence_rev INTEGER, mode TEXT, rule_ids TEXT, status TEXT, reason TEXT, expires_at TEXT,
   created_at TEXT, decided_by TEXT, decided_at TEXT);
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS receipts (n INTEGER PRIMARY KEY AUTOINCREMENT, proposal_id TEXT, at TEXT, outcome TEXT, provider_ref TEXT, detail TEXT);
 `;
 
@@ -36,6 +37,8 @@ export function openStore(file = process.env.VAANI_CASES_DB || path.join(root, "
     getProposal: (id) => J(db.prepare("SELECT * FROM proposals WHERE id = ?").get(id), "payload", "rule_ids"),
     history: (caseId) => db.prepare("SELECT at, actor, what, detail FROM history WHERE case_id = ? ORDER BY n").all(caseId).map((r) => J(r, "detail")),
     note: (caseId, at, actor, what, detail = null) => db.prepare("INSERT INTO history (case_id, at, actor, what, detail) VALUES (?, ?, ?, ?, ?)").run(caseId, at, actor, what, detail && JSON.stringify(detail)),
+    getMeta: (k) => { const r = db.prepare("SELECT v FROM meta WHERE k = ?").get(k); return r ? JSON.parse(r.v) : null; },
+    setMeta: (k, v) => db.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(k, JSON.stringify(v)),
     close: () => db.close(),
   };
 }

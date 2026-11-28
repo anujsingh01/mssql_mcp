@@ -289,5 +289,7 @@ export function createRuntime({ store = openStore(), source = createSource() } =
   }
 
   return { charters, store, source, ingest, observe, askService, wait, wake, escalateOverdue, propose, approve, reject, setRule, execute, reconcile, closeIfPaid, inbox,
+    caseFor: (department, type, id) => { const r = store.one("SELECT id FROM cases WHERE case_key = ?", `${department}:${type}:${id}`); return r ? store.getCase(r.id) : null; },
+    rules: () => store.all("SELECT rule_key, version, agent, action, branches, mode, author, reason, effective_at FROM rules WHERE superseded_at IS NULL ORDER BY agent, action"),
     getCase: store.getCase, getProposal: store.getProposal, history: store.history };
 }
