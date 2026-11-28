@@ -21,8 +21,9 @@ import { buildReport } from "./report.js";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const { rules, LANG_NAMES } = require("../brain/rules.cjs");
-const KEYS = JSON.parse(fs.readFileSync(path.join(root, "config/keys.json"), "utf8"));
-const CASES = JSON.parse(fs.readFileSync(path.join(root, "eval/cases.json"), "utf8")).filter((c) => !process.env.ONLY || process.env.ONLY.split(",").includes(c.id));
+const pack = require("../src/company.cjs");
+const KEYS = pack.json("keys.json");
+const CASES = pack.json("tests/cases.json").filter((c) => !process.env.ONLY || process.env.ONLY.split(",").includes(c.id));
 const target = process.argv[2] || "claude";
 const STATE = path.join(os.tmpdir(), `vaani-eval-projects-${process.pid}.json`); // throwaway demo projects
 const ENV = { VAANI_PROJECTS_STATE: STATE, MSSQL_QUERY_TIMEOUT_SECONDS: "240" };

@@ -1,0 +1,50 @@
+{
+  "id": "ttk-prestige",
+  "name": "TTK Prestige",
+  "description": "a kitchen appliance company (Prestige and Judge brands)",
+  "pack_version": 1,
+  "status": "live (pilot)",
+  "timezone": "Asia/Kolkata",
+  "currency": "INR",
+  "financial_year_starts": "April",
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "ta-IN",
+    "te-IN",
+    "kn-IN",
+    "ml-IN",
+    "mr-IN",
+    "bn-IN",
+    "gu-IN"
+  ],
+  "sources": [
+    {
+      "id": "bi_data",
+      "kind": "sql_server",
+      "name": "Bi_Data (SAP extracts)",
+      "access": "read-only, over the TTK VPN; login details in the project's .env, never in this pack"
+    }
+  ],
+  "metrics": {
+    "module": "golden-sales v1",
+    "where": "src/golden.js",
+    "note": "Sales definitions still live in code; P4 moves them into this pack as data."
+  },
+  "tasks": {
+    "system": "Voice to Tick"
+  },
+  "model": {
+    "default": "claude",
+    "private": "Qwen on TTK's rented GPU (from 30 Nov 2026), switched only after the scorecard passes"
+  },
+  "contents": {
+    "business-context.md": "Business memory Vaani reads before every answer",
+    "keys.json": "People, roles and what each may see",
+    "app.json": "Sign-in list, suggested questions and morning briefs per role",
+    "departments/": "Department agent charters",
+    "policies-seed.json": "Starting Auto / Review / Block rules",
+    "fixtures/": "Made-up demo data (projects, finance and service)",
+    "tests/cases.json": "Scoring questions with expected answers"
+  }
+}

@@ -7,30 +7,6 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-const SUGGEST = {
-  owner: ["जयपुर installation late क्यों है?", "Procurement Follow-ups वाले project में नेहा को task दे दो कि जयपुर के material की dispatch date confirm करे।", "How are we doing this year?", "Run the watchdog.", "Which regions grew fastest this quarter?", "Which big customers went quiet?"],
-  finance: ["Are we above or below budget this year?", "Which channel is furthest behind its budget this month?", "How far are we from this month's revenue target?", "How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
-  "sales-head": ["Which branches are behind target this month?", "How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
-  "region-south": ["Is the South on target this month?", "How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
-  "branch-chennai": ["How much do I need per day to hit this month's target?", "Which of my customers stopped buying?", "Give Ravi the two biggest ones to check by Friday.", "What is left on Ravi's cases?", "How is my branch doing this year?", "Show me Hyderabad's sales."],
-  "channel-ecommerce": ["How is e-commerce doing this year?", "Which e-commerce customers are growing fastest?", "Which products sell most online this month?", "Show me ARD channel sales."],
-  "segment-appliances": ["How are appliances doing this year?", "Which appliance categories drove growth this quarter?", "Top ten appliance products this month.", "Which branches sell the most appliances?"],
-  supply: ["How much finished stock do we hold, and how did it change this week?", "Which products are about to run out?", "Where is stock sitting too long?", "Which plants moved the most stock to other warehouses this month?"],
-  service: ["Which branches have the worst service score?", "Show the best service centres.", "How is Chennai doing on service?", "Which area managers have the most escalations?"],
-  "rep-2782": ["How are my sales this year?", "Who are my top customers this month?", "Which of my customers stopped buying?", "Show me another rep's customers."],
-};
-const BRIEF = {
-  owner: "Give me my morning brief: revenue and pieces this month against last year, the biggest mover by channel, and anything the watchdog flags.",
-  finance: "Give me my morning brief: domestic revenue this month and this year against last year and against budget, and the channel that moved revenue most this month.",
-  "sales-head": "Give me my morning brief: pieces sold this month against last year, the best and worst channel this month, and how many regular customers went quiet.",
-  "region-south": "Give me my morning brief: South revenue and pieces this month against last year, and my best and worst branch on growth.",
-  "branch-chennai": "Give me my morning brief: my branch's pieces and revenue this month against last year, my rank, and my top customer who went quiet.",
-  "channel-ecommerce": "Give me my morning brief: e-commerce revenue this month against last year and my fastest-growing customer.",
-  "segment-appliances": "Give me my morning brief: appliance revenue this month against last year and the appliance category that moved most.",
-  supply: "Give me my morning brief: finished stock value today against last week, the three products closest to running out, and the plant holding the most stock.",
-  service: "Give me my morning brief: the three branches with the worst service score in the latest month and what pulls them down.",
-  "rep-2782": "Give me my morning brief: my sales this month against last year, my top customer this month, and the customers I should visit because they went quiet.",
-};
 const LABELS = { target_progress: "target progress", budget_vs_actual: "budget", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
   stock_summary: "stock on hand", stock_cover: "stock cover", internal_transfers: "transfers", service_scorecard: "service scorecard" };
 const SAY_IT = { "en-IN": "Tap the microphone and just talk", "hi-IN": "माइक दबाइए और बोलिए" };
@@ -40,7 +16,10 @@ let speakOn = store.get("speakOn", true), lang = store.get("lang", "en-IN"), mee
 const turns = [], notes = [];
 
 // ---------- sign-in ----------
-window.vaani.people().then(({ people, coming }) => {
+// Suggested questions and morning briefs come from the company pack, with the sign-in list.
+let SUGGEST = {}, BRIEF = {};
+window.vaani.people().then(({ people, coming, suggest, brief }) => {
+  SUGGEST = suggest || {}; BRIEF = brief || {};
   for (const p of people) {
     const b = el("button"); b.append(el("b", "", p.label), el("span", "", p.scope));
     b.onclick = () => signIn(p); $("people").append(b);
@@ -110,7 +89,7 @@ $("vttsignin").onclick = async () => {
 };
 $("vttdemo").onclick = async () => { const r = await window.vaani.vttDemo($("vtturl").value || "http://localhost:8787"); if (!r.ok) { $("vttstatus").textContent = r.error; return; } paintVtt(); toast("Connected to the Voice to Tick demo."); };
 $("vttsignout").onclick = async () => { await window.vaani.vttSignOut(); paintVtt(); };
-// Which brain answers: Claude, or TTK's own model server.
+// Which brain answers: Claude, or the company's own model server.
 async function paintOwn(note) {
   const o = await window.vaani.ownGet();
   $("br-claude").checked = o.brain !== "own"; $("br-own").checked = o.brain === "own";
@@ -450,7 +429,7 @@ function render(entry) {
   const pin = el("button", "ghost", entry.pinned ? "Pinned" : "Pin this"); pin.onclick = async () => { await pinCurrent(); pin.textContent = "Pinned"; };
   const copy = el("button", "ghost", "Copy for sharing"); copy.onclick = () => share(false);
   const teams = el("button", "ghost", "Share in Teams"); teams.onclick = () => share(true);
-  // A right answer becomes a worked example for teaching TTK's own model; a wrong one gets a correction.
+  // A right answer becomes a worked example for teaching the company's own model; a wrong one gets a correction.
   const good = el("button", "ghost", entry.approved ? "Saved as correct" : "✓ Correct answer");
   good.onclick = async () => {
     if (entry.approved) return;

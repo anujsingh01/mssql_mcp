@@ -3,11 +3,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import pack from "../src/company.cjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "eval/results");
-const KEYS = JSON.parse(fs.readFileSync(path.join(root, "config/keys.json"), "utf8"));
-const CASES = JSON.parse(fs.readFileSync(path.join(root, "eval/cases.json"), "utf8"));
+const KEYS = pack.json("keys.json");
+const CASES = pack.json("tests/cases.json");
 
 export function buildReport() {
   // Latest run for each model (file names end in the run time, so the last one sorted wins).
@@ -17,7 +18,7 @@ export function buildReport() {
     .sort((a, b) => b.summary.passed - a.summary.passed);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const nice = (p) => p.replace(/\s*\(.*\)$/, "").replace(/^claude$/, "Claude").replace("llama3.1:latest", "Llama 3.1 8B");
-  const where = (p) => (/claude/i.test(p) ? "Today's brain" : /local/.test(p) ? "Free model on this Mac" : /server/.test(p) ? "Rented / TTK server" : "");
+  const where = (p) => (/claude/i.test(p) ? "Today's brain" : /local/.test(p) ? "Free model on this Mac" : /server/.test(p) ? "Rented / company server" : "");
   const when = (f) => { const m = f.match(/(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)/); return m ? new Date(`${m[1]}T${m[2]}:${m[3]}:00Z`).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""; };
   // The scorer's notes, in plain words.
   const why = (r) => {
@@ -68,7 +69,7 @@ tr.q{cursor:pointer}tr.q:hover th{color:var(--accent)}tr.q th{font-weight:500;wi
 td b{font-size:16px;margin-right:4px}.t{display:block;font-size:12px;opacity:.75}
 tr.ans td{background:var(--bg)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.grid h4{margin:0 0 4px;font-size:13px;color:var(--muted)}.grid p{margin:0;white-space:pre-wrap}
 footer{color:var(--muted);font-size:13px;margin-top:18px}</style></head><body><main>
-<h1>Vaani model scorecard</h1><p class="sub">The same ${CASES.length} real questions, asked to each model, with every answer checked against TTK's database. Pass mark for TTK's own model: 10 of ${CASES.length}, every refusal right, about 10 seconds an answer.</p>
+<h1>Vaani model scorecard</h1><p class="sub">The same ${CASES.length} real questions, asked to each model, with every answer checked against ${pack.company.name}'s database. Pass mark for ${pack.company.name}'s own model: 10 of ${CASES.length}, every refusal right, about 10 seconds an answer.</p>
 <div class="cards">${cards}</div>
 <h2>Question by question</h2><p class="hint">Click a question to read what each model actually said.</p>
 <div class="wrap"><table><thead><tr><th>Question</th>${runs.map((r) => `<th>${esc(nice(r.summary.provider))}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>

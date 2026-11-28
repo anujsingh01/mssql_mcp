@@ -43,7 +43,7 @@ Add optional, indexed fields so tasks can be found by them, instead of words in 
 ### 3. People carry their Vaani access
 Voice to Tick already holds people, managers, roles and Microsoft sign-in. Make it the single place that says what each person may see in Vaani:
 - per person: `vaaniRole` (owner, finance, sales_head, region_head, branch_manager, channel_head, category_head, supply, service, rep, it) and `vaaniScope` (branches, regions, channels, segments, rep codes);
-- `GET /v1/me` returns them; Vaani's key server then builds the person's key from this instead of its own file (`config/keys.json`).
+- `GET /v1/me` returns them; Vaani's key server then builds the person's key from this instead of its own file (`companies/ttk-prestige/keys.json`).
 Then signing in once with Microsoft gives a person both their tasks and their own slice of the numbers.
 
 ### 4. Approvers

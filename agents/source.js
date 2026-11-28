@@ -1,12 +1,13 @@
-// Finance and Service source: a clearly labelled STAND-IN (made-up data) until TTK has receivables data
-// and a clean ticket feed. The seed is config/fixtures/finance-service.json; changes go to a state file so the
+// Finance and Service source: a clearly labelled STAND-IN (made-up data) until the company has receivables data
+// and a clean ticket feed. The seed is the company pack's fixtures/finance-service.json; changes go to a state file so the
 // seed never changes. To use real systems, replace these functions; the case runner stays the same.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import pack from "../src/company.cjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SEED = path.join(root, "config/fixtures/finance-service.json");
+const SEED = pack.file("fixtures/finance-service.json");
 
 export function createSource(stateFile = process.env.VAANI_AGENT_SOURCE_STATE || path.join(root, "data/finance-service-state.json")) {
   const read = () => {

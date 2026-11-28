@@ -1,0 +1,158 @@
+{
+  "_note": "What Vaani shows TTK people: the demo sign-in list, roles not live yet, suggested questions and morning briefs per role. In the real product the sign-in list comes from company sign-in.",
+  "people": {
+    "owner": {
+      "label": "Owner",
+      "key": "owner",
+      "scope": "Everything · plus the watchdog"
+    },
+    "finance": {
+      "label": "Head of Finance",
+      "key": "finance",
+      "scope": "All regions · certified questions"
+    },
+    "sales-head": {
+      "label": "Head of Sales",
+      "key": "sales-head",
+      "scope": "All sales · every region and channel"
+    },
+    "region-south": {
+      "label": "South region head",
+      "key": "region-south",
+      "scope": "South region only"
+    },
+    "branch-chennai": {
+      "label": "Chennai branch manager",
+      "key": "branch-chennai",
+      "scope": "Chennai only"
+    },
+    "channel-ecommerce": {
+      "label": "E-commerce channel head",
+      "key": "channel-ecommerce",
+      "scope": "E-commerce and quick commerce only"
+    },
+    "segment-appliances": {
+      "label": "Appliances business head",
+      "key": "segment-appliances",
+      "scope": "Appliances products only"
+    },
+    "supply": {
+      "label": "Supply chain head",
+      "key": "supply",
+      "scope": "Stock, stock cover and transfers · no customer prices",
+      "tools": [
+        "stock_summary",
+        "stock_cover",
+        "internal_transfers"
+      ]
+    },
+    "service": {
+      "label": "Service head",
+      "key": "service",
+      "scope": "Monthly service scorecard",
+      "tools": [
+        "service_scorecard"
+      ]
+    },
+    "rep-2782": {
+      "label": "Field sales rep",
+      "key": "rep-2782",
+      "scope": "Vijaya Kumar P, Chennai · own customers only"
+    }
+  },
+  "coming": [
+    {
+      "label": "Live service tickets",
+      "why": "No current tickets reach the database; IT needs to load the nightly ticket files"
+    },
+    {
+      "label": "Channel targets",
+      "why": "TTK needs to say which channel number in the target table is which channel"
+    }
+  ],
+  "suggest": {
+    "owner": [
+      "जयपुर installation late क्यों है?",
+      "Procurement Follow-ups वाले project में नेहा को task दे दो कि जयपुर के material की dispatch date confirm करे।",
+      "How are we doing this year?",
+      "Run the watchdog.",
+      "Which regions grew fastest this quarter?",
+      "Which big customers went quiet?"
+    ],
+    "finance": [
+      "Are we above or below budget this year?",
+      "Which channel is furthest behind its budget this month?",
+      "How far are we from this month's revenue target?",
+      "How will revenue end this month?",
+      "Show me the revenue trend for the last 12 months.",
+      "Why did revenue move this quarter? Break it down by channel.",
+      "Which branches are growing fastest in revenue this year?",
+      "Show me our top ten customers by revenue this month."
+    ],
+    "sales-head": [
+      "Which branches are behind target this month?",
+      "How will this month end in pieces?",
+      "How many pieces have we sold this year against last year?",
+      "Which channels are falling behind this quarter?",
+      "Rank the branches on growth in pieces this year.",
+      "Which regular customers stopped buying?"
+    ],
+    "region-south": [
+      "Is the South on target this month?",
+      "How will the South end this month?",
+      "Rank my branches on growth this quarter.",
+      "Why did South revenue move this month, by branch?",
+      "Show me North region sales."
+    ],
+    "branch-chennai": [
+      "How much do I need per day to hit this month's target?",
+      "Which of my customers stopped buying?",
+      "Give Ravi the two biggest ones to check by Friday.",
+      "What is left on Ravi's cases?",
+      "How is my branch doing this year?",
+      "Show me Hyderabad's sales."
+    ],
+    "channel-ecommerce": [
+      "How is e-commerce doing this year?",
+      "Which e-commerce customers are growing fastest?",
+      "Which products sell most online this month?",
+      "Show me ARD channel sales."
+    ],
+    "segment-appliances": [
+      "How are appliances doing this year?",
+      "Which appliance categories drove growth this quarter?",
+      "Top ten appliance products this month.",
+      "Which branches sell the most appliances?"
+    ],
+    "supply": [
+      "How much finished stock do we hold, and how did it change this week?",
+      "Which products are about to run out?",
+      "Where is stock sitting too long?",
+      "Which plants moved the most stock to other warehouses this month?"
+    ],
+    "service": [
+      "Which branches have the worst service score?",
+      "Show the best service centres.",
+      "How is Chennai doing on service?",
+      "Which area managers have the most escalations?"
+    ],
+    "rep-2782": [
+      "How are my sales this year?",
+      "Who are my top customers this month?",
+      "Which of my customers stopped buying?",
+      "Show me another rep's customers."
+    ]
+  },
+  "brief": {
+    "owner": "Give me my morning brief: revenue and pieces this month against last year, the biggest mover by channel, and anything the watchdog flags.",
+    "finance": "Give me my morning brief: domestic revenue this month and this year against last year and against budget, and the channel that moved revenue most this month.",
+    "sales-head": "Give me my morning brief: pieces sold this month against last year, the best and worst channel this month, and how many regular customers went quiet.",
+    "region-south": "Give me my morning brief: South revenue and pieces this month against last year, and my best and worst branch on growth.",
+    "branch-chennai": "Give me my morning brief: my branch's pieces and revenue this month against last year, my rank, and my top customer who went quiet.",
+    "channel-ecommerce": "Give me my morning brief: e-commerce revenue this month against last year and my fastest-growing customer.",
+    "segment-appliances": "Give me my morning brief: appliance revenue this month against last year and the appliance category that moved most.",
+    "supply": "Give me my morning brief: finished stock value today against last week, the three products closest to running out, and the plant holding the most stock.",
+    "service": "Give me my morning brief: the three branches with the worst service score in the latest month and what pulls them down.",
+    "rep-2782": "Give me my morning brief: my sales this month against last year, my top customer this month, and the customers I should visit because they went quiet."
+  }
+}

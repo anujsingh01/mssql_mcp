@@ -4,17 +4,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { openStore } from "./store.js";
 import { decide, seedRules } from "./policy.js";
 import { createSource } from "./source.js";
+import pack from "../src/company.cjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REQUIRED = ["id", "name", "goal", "triggers", "owner", "branches", "read_tools", "proposed_actions", "approval_role", "escalation"];
 const REVIEW_HOURS = 24;
 const ACTIVE = ["ready", "pending_review", "approved"];
 
-export function loadCharters(dir = path.join(root, "config/departments")) {
+export function loadCharters(dir = pack.file("departments")) {
   const out = {};
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json"))) {
     const c = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
@@ -44,7 +43,7 @@ export function validateModelOutput(raw, charter) {
 
 export function createRuntime({ store = openStore(), source = createSource() } = {}) {
   const charters = loadCharters();
-  seedRules(store, JSON.parse(fs.readFileSync(path.join(root, "config/policies-seed.json"), "utf8")), source.now());
+  seedRules(store, pack.json("policies-seed.json"), source.now());
   const now = () => source.now();
   const charter = (id) => { if (!charters[id]) throw new Error(`No department called ${id}.`); return charters[id]; };
   const nextId = (prefix, table) => `${prefix}-${store.one(`SELECT COUNT(*) n FROM ${table}`).n + 101}`;
@@ -154,7 +153,7 @@ export function createRuntime({ store = openStore(), source = createSource() } =
       return { ok: true, decision: v.value.decision };
     }
     const { action } = v.value, payload = buildPayload(c, action, v.value.arguments);
-    const hash = fingerprint({ tenant: "TTK", branch: c.branch, record: c.record_id, action, payload });
+    const hash = fingerprint({ tenant: pack.id, branch: c.branch, record: c.record_id, action, payload });
     const dup = store.one(`SELECT id FROM proposals WHERE case_id = ? AND payload_hash = ? AND status IN (${ACTIVE.map(() => "?").join(",")})`, caseId, hash, ...ACTIVE);
     if (dup) return { ok: true, proposal: store.getProposal(dup.id), repeated: true };
     const d = decide(store, ch, { action, branch: c.branch, actor });

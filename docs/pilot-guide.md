@@ -52,4 +52,4 @@ Good first questions:
 
 ## Adding another branch
 
-Add one entry to config/keys.json with the branch name, exactly as the branch master spells it, then register it like the Chennai one. Claude can do both.
+Add one entry to companies/ttk-prestige/keys.json with the branch name, exactly as the branch master spells it, then register it like the Chennai one. Claude can do both.

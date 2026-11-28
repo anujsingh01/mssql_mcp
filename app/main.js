@@ -11,30 +11,13 @@ const CFG = JSON.parse(fs.readFileSync(path.join(__dirname, "vaani.config.json")
 const HELPER = app.isPackaged ? path.join(process.resourcesPath, "vaani-listen") : path.join(__dirname, "native/vaani-listen");
 const SPEAKER = app.isPackaged ? path.join(process.resourcesPath, "vaani-speak") : path.join(__dirname, "native/vaani-speak");
 
-// Demo sign-in. In the real product this is the person's Microsoft work login, checked on a company server.
-const PEOPLE = {
-  owner: { label: "Owner", key: "owner", scope: "Everything · plus the watchdog" },
-  finance: { label: "Head of Finance", key: "finance", scope: "All regions · certified questions" },
-  "sales-head": { label: "Head of Sales", key: "sales-head", scope: "All sales · every region and channel" },
-  "region-south": { label: "South region head", key: "region-south", scope: "South region only" },
-  "branch-chennai": { label: "Chennai branch manager", key: "branch-chennai", scope: "Chennai only" },
-  "channel-ecommerce": { label: "E-commerce channel head", key: "channel-ecommerce", scope: "E-commerce and quick commerce only" },
-  "segment-appliances": { label: "Appliances business head", key: "segment-appliances", scope: "Appliances products only" },
-  supply: { label: "Supply chain head", key: "supply", scope: "Stock, stock cover and transfers · no customer prices", tools: ["stock_summary", "stock_cover", "internal_transfers"] },
-  service: { label: "Service head", key: "service", scope: "Monthly service scorecard", tools: ["service_scorecard"] },
-  "rep-2782": { label: "Field sales rep", key: "rep-2782", scope: "Vijaya Kumar P, Chennai · own customers only" },
-};
-// Roles whose data is not verified yet: shown on the sign-in screen, not usable.
-const COMING = [
-  { label: "Live service tickets", why: "No current tickets reach the database; IT needs to load the nightly ticket files" },
-  { label: "Channel targets", why: "TTK needs to say which channel number in the target table is which channel" },
-];
+// The company this app serves and its pack (companies/<id>/): people, roles, suggestions and briefs live there,
+// not in the code. Demo sign-in: in the real product people come from the company's work login.
+const PACK = require(path.join(path.dirname(CFG.server), "company.cjs"));
+const { people: PEOPLE, coming: COMING, suggest: SUGGEST, brief: BRIEF } = PACK.json("app.json");
 const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual"];
 const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task",
   "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
-// The business memory: plain-language facts about the company, read fresh each time a session starts.
-const CONTEXT_FILE = path.join(path.dirname(CFG.server), "../config/business-context.md");
-const businessContext = () => { try { return fs.readFileSync(CONTEXT_FILE, "utf8"); } catch { return ""; } };
 const BUILTINS_OFF = "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite,MultiEdit";
 const LANG_NAMES = { "en-IN": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "te-IN": "Telugu", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati" };
 
@@ -67,7 +50,7 @@ if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST && !process.env.VAA
 // On a Mac, closing the window keeps Vaani running in the Dock; clicking the Dock icon opens it again.
 app.on("window-all-closed", () => { if (process.platform !== "darwin" || process.env.VAANI_SELFTEST || process.env.VAANI_UITEST || process.env.VAANI_WARMTEST) app.quit(); });
 
-ipcMain.handle("people", () => ({ people: Object.entries(PEOPLE).map(([id, p]) => ({ id, label: p.label, scope: p.scope })), coming: COMING }));
+ipcMain.handle("people", () => ({ company: PACK.company.name, people: Object.entries(PEOPLE).map(([id, p]) => ({ id, label: p.label, scope: p.scope })), coming: COMING, suggest: SUGGEST, brief: BRIEF }));
 
 // ---------- voice in ----------
 ipcMain.handle("languages", () => new Promise((resolve) => {
@@ -181,7 +164,7 @@ ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId }) => {
   return true;
 });
 
-// ---------- Settings: which brain answers (Claude, or TTK's own model server) ----------
+// ---------- Settings: which brain answers (Claude, or the company's own model server) ----------
 const stopBrains = () => { for (const b of brains.values()) b.stop(); brains.clear(); };
 ipcMain.handle("own:get", () => { const s = readSettings(); return { brain: s.brain === "own" ? "own" : "claude", url: s.own?.url || "", model: s.own?.model || "", hasKey: !!s.own?.keyEnc }; });
 // Checks the server, picks its model if none was typed, and keeps the key encrypted on this Mac.
@@ -317,7 +300,7 @@ ipcMain.handle("feedback:save", (_e, f) => {
   return { ok: true, id: row.id };
 });
 
-// ---------- training examples: answers a person marked correct, kept to teach TTK's own model later ----------
+// ---------- training examples: answers a person marked correct, kept to teach the company's own model later ----------
 // Each line holds the whole worked example (question, the data steps and the answer), so it can become an
 // example in the instructions or training data for the private model. They stay on this Mac.
 const EXAMPLES = path.join(app.getPath("userData"), "training-examples.jsonl");
@@ -570,7 +553,7 @@ class Brain {
     }
   }
 }
-// ---------- the own-model brain: TTK's own model (a rented or in-house server, or Ollama on this Mac) ----------
+// ---------- the own-model brain: the company's own model (a rented or in-house server, or Ollama on this Mac) ----------
 // Same job as Brain, but Vaani's own controller (brain/agent.js) runs the conversation and the tools, and the
 // model is whatever server Settings points at. The key server still decides what each person may see.
 const BRAIN_DIR = path.join(path.dirname(CFG.server), "../brain");

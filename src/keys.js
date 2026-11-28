@@ -1,15 +1,12 @@
 // Which key is this server running with? Decided once, at start-up, from MSSQL_KEY.
 // No key, or an unknown key, means the server refuses to start (fail closed).
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import pack from "./company.cjs";
 import { runReadOnly } from "./db.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const KEYS = JSON.parse(fs.readFileSync(path.join(root, "config/keys.json"), "utf8"));
+const KEYS = pack.json("keys.json"); // the people and roles of the company this server serves
 
 export function loadKey(id = process.env.MSSQL_KEY) {
-  if (!id) throw new Error("MSSQL_KEY is not set. Every server must run with a key (see config/keys.json).");
+  if (!id) throw new Error("MSSQL_KEY is not set. Every server must run with a key (see companies/<company>/keys.json).");
   const k = KEYS[id];
   if (!k) throw new Error(`Unknown key "${id}". Known keys: ${Object.keys(KEYS).join(", ")}`);
   if (!["owner", "branch", "department", "scoped"].includes(k.role)) throw new Error(`Key "${id}" has an unsupported role "${k.role}".`);

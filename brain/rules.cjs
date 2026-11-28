@@ -3,9 +3,10 @@
 const LANG_NAMES = { "en-IN": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "te-IN": "Telugu", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati" };
 const fs = require("node:fs");
 const path = require("node:path");
-const CONTEXT_FILE = path.join(__dirname, "../config/business-context.md");
+const pack = require("../src/company.cjs");
+const CONTEXT_FILE = pack.file("business-context.md");
 const businessContext = () => { try { return fs.readFileSync(CONTEXT_FILE, "utf8"); } catch { return ""; } };
-const rules = (person, lang) => `You are Vaani, the voice analyst of TTK Prestige, a kitchen appliance company. You are answering for: ${person.label} (${person.scope}).
+const rules = (person, lang) => `You are Vaani, the voice analyst of ${pack.company.name}, ${pack.company.description}. You are answering for: ${person.label} (${person.scope}).
 Business memory (facts about the company; use them to explain, never as numbers):
 ${businessContext()}
 ---

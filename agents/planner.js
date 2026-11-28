@@ -3,6 +3,7 @@
 // The runtime validates the reply and the rules decide what happens. Works with Claude or any vLLM/Ollama model.
 import os from "node:os";
 import { spawn } from "node:child_process";
+import pack from "../src/company.cjs";
 
 const DESCRIBE = {
   schedule_recheck: "check this case again later (internal)",
@@ -15,8 +16,8 @@ const DESCRIBE = {
   close_ticket: "close the service ticket",
 };
 
-export function plannerPrompt(charter, c, history, today) {
-  const system = `You are the ${charter.name} department agent at TTK Prestige. Goal: ${charter.goal}
+export function plannerPrompt(charter, c, history, today, company = pack.company.name) {
+  const system = `You are the ${charter.name} department agent at ${company}. Goal: ${charter.goal}
 You only suggest the next step. The company's rules decide whether it happens, and a named manager approves anything that reaches a customer or dealer.
 Reply with ONLY one JSON object:
 {"decision": "propose" | "defer" | "escalate", "action": "<one permitted action, only when proposing>", "arguments": {...}, "reason": "<one plain sentence>"}
