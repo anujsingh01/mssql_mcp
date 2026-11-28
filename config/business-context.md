@@ -27,6 +27,12 @@ This is the business memory Vaani reads before every answer. Edit it in plain wo
 - Revenue is domestic only, at the price before discount plus quantity discount.
 - Every comparison is against the same dates last year.
 
+## Budget
+- The budget (table BUDGET_WIP) is set for the whole company, domestic only, by channel and product, for every month of FY27 (₹3,218 crore for the year). It has no branch split: for a branch, use the planning target instead.
+- "Achievement vs budget" is actual divided by budget; "variance" is actual minus budget. Give both against the budget up to today and the whole period, and say which.
+- The budget has no free-quantity amount (it is zero), so free-quantity achievement cannot be worked out.
+- Budget and target are different numbers: the budget is the annual plan; targets are the sales team's planning targets by branch.
+
 ## Known open questions (say them when relevant, do not hide them)
 - Dropping ZCR3 credit notes makes this year's revenue about ₹10.6 crore higher. Finance has not yet confirmed this rule.
 - Sales targets come from the database table SalesTargetsFY27 (planning targets). For April to November they total ₹1,936 crore, about 1% more than the dashboard's ₹1,914 crore, because the dashboard reads an Excel file Vaani cannot see. Say this briefly whenever a target is quoted. Targets are by branch, product budget category and month; channel targets need TTK to say which channel number is which.

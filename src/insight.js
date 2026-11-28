@@ -45,6 +45,19 @@ export function registerInsight(server, key) {
       receipt: rcpt(key, "target_progress", info, { compared_with: "Planning targets (SalesTargetsFY27), about 1% different from the dashboard" }) };
   }));
 
+  server.registerTool("budget_vs_actual", {
+    title: "Sales against budget",
+    description: "The 8 budget KPIs for this month, quarter, year so far or the whole financial year: sales revenue, sales quantity and total quantity against budget (achievement % and variance, both against the budget up to today and the whole period), free quantity, and revenue per unit against budget. Domestic sales. Optional channel, segment or budget category; 'by' lists every channel, segment or category against its own budget in one call. The budget has no branch split. Always mention the label.",
+    inputSchema: { period: z.enum(["MTD", "QTD", "YTD", "FY"]).default("YTD").describe("MTD this month, QTD this quarter, YTD this financial year so far, FY the whole financial year"),
+      channel: filters.channel, segment: z.string().optional().describe("Product segment, e.g. APPLIANCES, TRADITIONAL, SPARES"),
+      category: z.string().optional().describe("Budget category, e.g. MIXER GRINDER, COOKWARE"), branch: filters.branch, region: filters.region,
+      by: z.enum(["channel", "segment", "category"]).optional().describe("Also list each channel, segment or budget category against its own budget, furthest behind first") },
+  }, audited(key, "budget_vs_actual", async ({ period, category, by, ...f }) => {
+    const info = needCopy();
+    return { answer: local.budgetVsActual(key, f, period, info.data_as_of, category, by),
+      receipt: rcpt(key, "budget_vs_actual", info, { compared_with: "Budget (BUDGET_WIP), national by channel and product" }) };
+  }));
+
   server.registerTool("month_end_forecast", {
     title: "Month-end forecast",
     description: "Where this month is likely to land, from the pace so far: last year's month-end pattern scaled to this year's pace, plus a simple daily run-rate, against last year's full month.",

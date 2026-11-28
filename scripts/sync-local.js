@@ -37,16 +37,18 @@ const full = process.argv.includes("--full") || !fs.existsSync(FILE);
 if (full) { fs.rmSync(tmp, { force: true }); } else { fs.copyFileSync(FILE, tmp); }
 const db = new DatabaseSync(tmp);
 db.exec(`PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
-  CREATE TABLE IF NOT EXISTS fact (d INTEGER, b TEXT, c TEXT, p TEXT, t TEXT, o TEXT, q REAL, r REAL, rp REAL, np INTEGER);
+  CREATE TABLE IF NOT EXISTS fact (d INTEGER, b TEXT, c TEXT, p TEXT, t TEXT, o TEXT, q REAL, r REAL, rp REAL, np INTEGER, fq REAL);
   CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);`);
 
 // Months to pull: everything on a full build, otherwise the last two months (late edits land there).
 const today = new Date(); const months = [];
 const first = full ? new Date(START + "T00:00:00Z") : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
 for (let m = new Date(first); m <= today; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(m.toISOString().slice(0, 10));
+// Copies made before free quantity was added get the column now; a --full rebuild fills it for every month.
+if (!db.prepare("PRAGMA table_info(fact)").all().some((c) => c.name === "fq")) db.exec("ALTER TABLE fact ADD COLUMN fq REAL");
 say({ step: "start", full, months: months.length, file: FILE });
 
-const ins = db.prepare("INSERT INTO fact VALUES (?,?,?,?,?,?,?,?,?,?)");
+const ins = db.prepare("INSERT INTO fact (d, b, c, p, t, o, q, r, rp, np, fq) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
 for (const m of months) {
   const from = m.replace(/-/g, "");
   const next = new Date(m + "T00:00:00Z"); next.setUTCMonth(next.getUTCMonth() + 1);
@@ -56,7 +58,7 @@ for (const m of months) {
     SELECT CONVERT(int, CONVERT(char(8), s.BillingDate, 112)) AS d, s.BranchCode AS b, s.CustomerCode AS c, s.ProductCode AS p, s.TsoId AS t, s.SalesOrg AS o,
            SUM(${LINE.quantity}) AS q, SUM(${LINE.revenue}) AS r,
            SUM(CASE WHEN s.SaleQuantity > 0 THEN ${LINE.revenue} ELSE 0 END) AS rp,
-           SUM(CASE WHEN s.SaleQuantity > 0 THEN 1 ELSE 0 END) AS np
+           SUM(CASE WHEN s.SaleQuantity > 0 THEN 1 ELSE 0 END) AS np, SUM(${LINE.free}) AS fq
     FROM dbo.Sales_Transactions_Detail s
     LEFT JOIN dbo.PB_Product_Master p ON p.Product_Code = s.ProductCode
     WHERE s.BillingDate >= @f AND s.BillingDate < @t AND s.BillingDate <= GETDATE() AND ${KEPT}
@@ -64,7 +66,7 @@ for (const m of months) {
     { params: { f: from, t: to }, maxRows: 3000000 });
   db.exec("BEGIN");
   db.prepare("DELETE FROM fact WHERE d >= ? AND d < ?").run(Number(from), Number(to));
-  for (const x of r.rows) ins.run(x.d, x.b, x.c, x.p, x.t, x.o, Number(x.q ?? 0), x.r == null ? null : Number(x.r), Number(x.rp ?? 0), x.np);
+  for (const x of r.rows) ins.run(x.d, x.b, x.c, x.p, x.t, x.o, Number(x.q ?? 0), x.r == null ? null : Number(x.r), Number(x.rp ?? 0), x.np, Number(x.fq ?? 0));
   db.exec("COMMIT");
   say({ step: "month", month: m.slice(0, 7), rows: r.rowCount, ms: Date.now() - t });
 }
@@ -74,6 +76,9 @@ const dims = {
   product: ["SELECT Product_Code AS code, MAX(Product_Description_With_Code) AS name, MAX(Business_Segment) AS segment, MAX(Product_Category) AS category, MAX(Budget_Category) AS bcat FROM dbo.PB_Product_Master GROUP BY Product_Code", "code TEXT PRIMARY KEY, name TEXT, segment TEXT, category TEXT, bcat TEXT"],
   // Planning targets (SalesTargetsFY27): by sales office (= branch code), channel number, budget category and month.
   target: ["SELECT Year * 100 + Month AS ym, Sales_Office AS office, CAST(Channel AS varchar(5)) AS channel, Division AS division, Budget_Category AS bcat, SUM(CAST(Quantity AS bigint)) AS qty, SUM(Value) AS value, COUNT(*) AS n FROM dbo.SalesTargetsFY27 GROUP BY Year * 100 + Month, Sales_Office, Channel, Division, Budget_Category", "ym INTEGER, office TEXT, channel TEXT, division TEXT, bcat TEXT, qty REAL, value REAL, n INTEGER"],
+  // Budget (BUDGET_WIP): national, by channel and product, domestic only. The loader writes the month number into
+  // the day (2026-04-04 = April; 2026-01-11 = November), so the month is the day of the date.
+  budget: ["SELECT YEAR([Month]) * 100 + DAY([Month]) AS ym, Channel AS channel, [Product Code] AS product, [Type of Sale] AS tos, SUM(BudgetQty) AS qty, SUM(Budget_Free_Qty) AS free, SUM(SalesRevenue) AS value, COUNT(*) AS n FROM dbo.BUDGET_WIP WHERE [Sales Org] = 'DOM' GROUP BY YEAR([Month]) * 100 + DAY([Month]), Channel, [Product Code], [Type of Sale]", "ym INTEGER, channel TEXT, product TEXT, tos TEXT, qty REAL, free REAL, value REAL, n INTEGER"],
   customer: ["SELECT CAST(BillToParty AS varchar(20)) AS code, MAX(BillToPartyName) AS name, MAX(Channel) AS channel, COUNT(*) AS n FROM dbo.PB_Customer_Master GROUP BY CAST(BillToParty AS varchar(20))", "code TEXT PRIMARY KEY, name TEXT, channel TEXT, n INTEGER"],
   branch: ["SELECT [Branch Code] AS code, MAX([Branch Name]) AS name, MAX(Region) AS region, COUNT(*) AS n FROM dbo.[Branch (MIS)] GROUP BY [Branch Code]", "code TEXT PRIMARY KEY, name TEXT, region TEXT, n INTEGER"],
 };
@@ -83,13 +88,16 @@ for (const [name, [sql, cols]] of Object.entries(dims)) {
   const keys = cols.split(",").map((c) => c.trim().split(" ")[0]);
   const st = db.prepare(`INSERT INTO ${name} VALUES (${keys.map(() => "?").join(",")})`);
   db.exec("BEGIN"); for (const x of r.rows) st.run(...keys.map((k) => (x[k] == null ? null : typeof x[k] === "number" ? x[k] : String(x[k])))); db.exec("COMMIT");
-  const dup = keys.includes("n") && name !== "target" ? db.prepare(`SELECT COUNT(*) AS k FROM ${name} WHERE n > 1`).get().k : 0;
+  const dup = keys.includes("n") && !["target", "budget"].includes(name) ? db.prepare(`SELECT COUNT(*) AS k FROM ${name} WHERE n > 1`).get().k : 0;
   say({ step: "list", name, rows: r.rowCount, codes_with_duplicates: dup });
 }
 
+// The budget's months must be the 12 months of a financial year; a different date layout would break the mapping above.
+{ const bm = db.prepare("SELECT ym, COUNT(*) AS n FROM budget GROUP BY ym ORDER BY ym").all(); say({ step: "budget", months: bm.map((x) => x.ym), ok: bm.length === 12 && bm.every((x) => x.ym % 100 >= 1 && x.ym % 100 <= 12) }); }
+
 // The joined view, and a small pre-summed table for questions that need no product, customer or rep detail.
 db.exec(`DROP VIEW IF EXISTS v;
-  CREATE VIEW v AS SELECT f.d, f.q, f.r, f.rp, f.np, f.o AS org, f.t AS tso, f.c AS customer_code, f.p AS product_code,
+  CREATE VIEW v AS SELECT f.d, f.q, f.r, f.rp, f.np, f.fq, f.o AS org, f.t AS tso, f.c AS customer_code, f.p AS product_code,
     b.name AS branch, b.region AS region, COALESCE(NULLIF(cu.channel, ''), CASE WHEN f.o = 'EXP' THEN 'Exports' END) AS channel,
     pr.segment AS segment, pr.category AS category, pr.bcat AS bcat, pr.name AS product, cu.name AS customer
   FROM fact f LEFT JOIN branch b ON b.code = f.b LEFT JOIN customer cu ON cu.code = f.c LEFT JOIN product pr ON pr.code = f.p;

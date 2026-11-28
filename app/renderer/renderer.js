@@ -9,7 +9,7 @@ const store = {
 
 const SUGGEST = {
   owner: ["जयपुर installation late क्यों है?", "Procurement Follow-ups वाले project में नेहा को task दे दो कि जयपुर के material की dispatch date confirm करे।", "How are we doing this year?", "Run the watchdog.", "Which regions grew fastest this quarter?", "Which big customers went quiet?"],
-  finance: ["How far are we from this month's revenue target?", "How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
+  finance: ["Are we above or below budget this year?", "Which channel is furthest behind its budget this month?", "How far are we from this month's revenue target?", "How will revenue end this month?", "Show me the revenue trend for the last 12 months.", "Why did revenue move this quarter? Break it down by channel.", "Which branches are growing fastest in revenue this year?", "Show me our top ten customers by revenue this month."],
   "sales-head": ["Which branches are behind target this month?", "How will this month end in pieces?", "How many pieces have we sold this year against last year?", "Which channels are falling behind this quarter?", "Rank the branches on growth in pieces this year.", "Which regular customers stopped buying?"],
   "region-south": ["Is the South on target this month?", "How will the South end this month?", "Rank my branches on growth this quarter.", "Why did South revenue move this month, by branch?", "Show me North region sales."],
   "branch-chennai": ["How much do I need per day to hit this month's target?", "Which of my customers stopped buying?", "Give Ravi the two biggest ones to check by Friday.", "What is left on Ravi's cases?", "How is my branch doing this year?", "Show me Hyderabad's sales."],
@@ -21,7 +21,7 @@ const SUGGEST = {
 };
 const BRIEF = {
   owner: "Give me my morning brief: revenue and pieces this month against last year, the biggest mover by channel, and anything the watchdog flags.",
-  finance: "Give me my morning brief: domestic revenue this month and this year against last year, and the channel that moved revenue most this month.",
+  finance: "Give me my morning brief: domestic revenue this month and this year against last year and against budget, and the channel that moved revenue most this month.",
   "sales-head": "Give me my morning brief: pieces sold this month against last year, the best and worst channel this month, and how many regular customers went quiet.",
   "region-south": "Give me my morning brief: South revenue and pieces this month against last year, and my best and worst branch on growth.",
   "branch-chennai": "Give me my morning brief: my branch's pieces and revenue this month against last year, my rank, and my top customer who went quiet.",
@@ -31,7 +31,7 @@ const BRIEF = {
   service: "Give me my morning brief: the three branches with the worst service score in the latest month and what pulls them down.",
   "rep-2782": "Give me my morning brief: my sales this month against last year, my top customer this month, and the customers I should visit because they went quiet.",
 };
-const LABELS = { target_progress: "target progress", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
+const LABELS = { target_progress: "target progress", budget_vs_actual: "budget", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
   stock_summary: "stock on hand", stock_cover: "stock cover", internal_transfers: "transfers", service_scorecard: "service scorecard" };
 const SAY_IT = { "en-IN": "Tap the microphone and just talk", "hi-IN": "माइक दबाइए और बोलिए" };
 

@@ -29,7 +29,7 @@ const COMING = [
   { label: "Live service tickets", why: "No current tickets reach the database; IT needs to load the nightly ticket files" },
   { label: "Channel targets", why: "TTK needs to say which channel number in the target table is which channel" },
 ];
-const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress"];
+const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual"];
 const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task",
   "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
 // The business memory: plain-language facts about the company, read fresh each time a session starts.

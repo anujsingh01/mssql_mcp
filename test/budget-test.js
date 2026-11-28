@@ -1,0 +1,43 @@
+// Budget KPIs: the copy's budget equals the database table, actuals match the sales tools, and every key sees only its share.
+// Usage: node test/budget-test.js   (needs the morning copy; the budget check against SQL needs the VPN)
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { runReadOnly } from "../src/db.js";
+const server = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), "src/server.js");
+let pass = 0, fail = 0;
+const check = (l, ok, info = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${l}${info ? "  — " + info : ""}`); };
+const connect = async (k) => { const c = new Client({ name: "budget", version: "1" }); await c.connect(new StdioClientTransport({ command: "node", args: [server], env: { ...process.env, MSSQL_KEY: k, VAANI_LOCAL_ONLY: "1" } })); return c; };
+const call = async (c, n, a = {}) => { const r = await c.callTool({ name: n, arguments: a }, undefined, { timeout: 120000 }); const t = r.content[0].text; try { return JSON.parse(t); } catch { return { error: t }; } };
+
+const owner = await connect("owner");
+const fy = await call(owner, "budget_vs_actual", { period: "FY" });
+const sql = (await runReadOnly("SELECT SUM(SalesRevenue) r, SUM(BudgetQty) q FROM dbo.BUDGET_WIP WHERE [Sales Org] = 'DOM'")).rows[0];
+check("Whole-year budget in the copy equals the database table", Math.abs(fy.answer.sales_revenue.budget_whole_period.rupees - sql.r) < 1 && Math.abs(fy.answer.sales_quantity.budget_whole_period - sql.q) < 1, `₹${fy.answer.sales_revenue.budget_whole_period.crore} Cr, ${Math.round(sql.q).toLocaleString("en-IN")} pieces`);
+check("All 12 months of FY27 are present (the day-for-month dates are read correctly)", fy.answer.months.length === 12 && fy.answer.months[7] === "2026-11");
+const ytd = await call(owner, "budget_vs_actual", { period: "YTD" });
+const sum = await call(owner, "sales_summary", { period: "YTD" });
+check("Actual revenue year to date matches the sales summary", Math.abs(ytd.answer.sales_revenue.actual.crore - sum.answer.domestic_revenue.this_period.crore) < 0.05, `₹${ytd.answer.sales_revenue.actual.crore} Cr, ${ytd.answer.sales_revenue.achievement_vs_budget_to_date_pct}% of budget to date`);
+const a = ytd.answer;
+check("Achievement and variance add up (actual − budget, actual ÷ budget)", Math.abs(a.sales_revenue.variance_vs_budget_to_date.rupees - (a.sales_revenue.actual.rupees - a.sales_revenue.budget_up_to_today.rupees)) < 2 && Math.abs(a.sales_quantity.achievement_vs_budget_to_date_pct - Math.round((a.sales_quantity.actual / a.sales_quantity.budget_up_to_today) * 1000) / 10) < 0.11);
+check("Free quantity is counted; with no free-quantity budget, achievement is not invented", a.free_quantity.actual > 0 && a.free_quantity.achievement_pct === null && /no free-quantity budget/.test(a.free_quantity.note), `${a.free_quantity.actual.toLocaleString("en-IN")} free pieces`);
+check("Total quantity = sales quantity + free quantity", Math.abs(a.total_quantity.actual - (a.sales_quantity.actual + a.free_quantity.actual)) <= 1);
+const ecom = await connect("channel-ecommerce");
+const e = await call(ecom, "budget_vs_actual", { period: "YTD" });
+const ecomBudget = (await runReadOnly("SELECT SUM(SalesRevenue) r FROM dbo.BUDGET_WIP WHERE [Sales Org] = 'DOM' AND Channel IN ('E-Comm B2B','E-Comm B2C','Q COM B2B')")).rows[0].r;
+check("E-commerce head gets only the e-commerce budget", JSON.stringify(e.answer?.scope?.channels) === JSON.stringify(["E-Comm B2B", "E-Comm B2C", "Q COM B2B"]) && Math.abs((await call(ecom, "budget_vs_actual", { period: "FY" })).answer.sales_revenue.budget_whole_period.rupees - ecomBudget) < 1);
+const other = await call(ecom, "budget_vs_actual", { period: "YTD", channel: "ARD" });
+check("E-commerce head asking for ARD's budget is refused", /outside/.test(JSON.stringify(other)));
+const chennai = await connect("branch-chennai");
+const br = await call(chennai, "budget_vs_actual", { period: "YTD" });
+check("Branch key: refused with the reason (no branch budget) and an alternative", /no split by branch/.test(JSON.stringify(br)) && /target_progress/.test(JSON.stringify(br)));
+const seg = await connect("segment-appliances");
+const s = await call(seg, "budget_vs_actual", { period: "MTD" });
+check("Appliances head gets the appliances budget only", JSON.stringify(s.answer?.scope?.segments) === JSON.stringify(["APPLIANCES"]) && s.answer.sales_revenue.budget_whole_period.rupees < fy.answer.sales_revenue.budget_whole_period.rupees / 6);
+const byCh = await call(owner, "budget_vs_actual", { period: "MTD", by: "channel" });
+const rows = byCh.answer?.breakdown_furthest_behind_first || [];
+check("By channel: every budgeted channel listed, furthest behind first, adding up to the total", rows.length >= 15 && rows[0].variance_crore <= rows.at(-1).variance_crore && Math.abs(rows.reduce((t, x) => t + x.revenue_budget_to_date_crore, 0) - byCh.answer.sales_revenue.budget_up_to_today.crore) < 0.2, `${rows[0]?.channel} ${rows[0]?.variance_crore} Cr`);
+for (const c of [owner, ecom, chennai, seg]) await c.close();
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -19,6 +19,8 @@ const REV0 = `s.InvoiceType IN ('ZSAM','ZSRE','ZBEN','ZBPY') OR s.RefDocType IN 
 const EQF = `ISNULL(TRY_CAST(p.Equivalent_Qty_Factor AS decimal(18,4)), 1)`;
 export const LINE = {
   quantity: `(CASE WHEN ${QTY0} THEN 0 ELSE CAST(s.SaleQuantity AS decimal(18,2)) END * ${EQF})`,
+  // Free quantity (Power BI "Free Quantity"): free items, samples, benefits and buy-backs, in equivalent pieces.
+  free: `(CASE WHEN s.ItemCategory IN ('TANN','RENN') OR ${REV0} THEN CAST(s.SaleQuantity AS decimal(18,2)) ELSE 0 END * ${EQF})`,
   revenue: `(CASE WHEN ${REV0} THEN 0 WHEN s.SalesOrg = 'DOM' THEN CAST(s.BasicPrice AS decimal(18,2)) + CAST(s.QTY_DISCOUNT AS decimal(18,2)) ELSE 0 END)`,
 };
 const CUSTOMER_JOIN = `\n  LEFT JOIN dbo.PB_Customer_Master c ON CAST(c.BillToParty AS varchar(20)) = s.CustomerCode`;

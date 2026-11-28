@@ -168,6 +168,80 @@ export function forecast(key, f, measure, asOf) {
 
 // ---------- targets (planning targets from SalesTargetsFY27, held in the copy) ----------
 /** Progress against target for a period, with what is still needed per day. Domestic sales only. */
+/** The 8 "Variance vs Budget" KPIs: actual domestic sales against the budget (BUDGET_WIP) for a period.
+ *  The budget is national, by channel and product, so it can be cut by channel, segment or budget category, not by branch. */
+export function budgetVsActual(key, f, period, asOf, category, by) {
+  const d = open();
+  if (key.role === "branch" || f.branch || f.region || (key.role === "scoped" && ((key.regions || []).length || (key.reps || []).length)))
+    throw new Blocked("The budget is set for the whole company by channel and product. It has no split by branch, region or sales rep.", "Ask target_progress for your branch or region's planning target instead.");
+  // Channels and segments: what the key allows, narrowed by the request.
+  const pick = (allowed, asked, label) => {
+    if (!asked) return allowed?.length ? allowed : null;
+    if (allowed?.length && !allowed.map((x) => x.toLowerCase()).includes(asked.toLowerCase())) throw new Blocked(`Your key covers ${label} ${allowed.join(", ")} only. ${asked} is outside it.`, "Ask about your own area.");
+    return [asked];
+  };
+  const channels = pick(key.role === "scoped" ? key.channels : null, f.channel, "the channels");
+  const segments = pick(key.role === "scoped" ? key.segments : null, f.segment, "the segments");
+  const cats = category ? [category.toUpperCase()] : null;
+  // Months of the period (financial year from April) and the share of the current month gone.
+  const [y, m, day] = asOf.split("-").map(Number);
+  const fyStart = m >= 4 ? y : y - 1, months = [];
+  const addMonths = (fy, fm, n) => { for (let i = 0; i < n; i++) months.push((fy + Math.floor((fm - 1 + i) / 12)) * 100 + ((fm - 1 + i) % 12) + 1); };
+  if (period === "MTD") addMonths(y, m, 1);
+  else if (period === "QTD") addMonths(y, m - ((m - 1) % 3), ((m - 1) % 3) + 1);
+  else if (period === "YTD") addMonths(fyStart, 4, ((m - 4 + 12) % 12) + 1);
+  else addMonths(fyStart, 4, 12);
+  const cur = y * 100 + m, share = day / new Date(Date.UTC(y, m, 0)).getUTCDate();
+  // Budget rows joined to the product list for segment and budget category.
+  const bf = [], ba = [];
+  const list = (col, vals) => { if (vals) { bf.push(`${col} IN (${vals.map(() => "?").join(",")})`); ba.push(...vals); } };
+  list("b.channel", channels); list("pr.segment", segments); list("pr.bcat", cats);
+  const bSum = (yms) => (yms.length ? d.prepare(`SELECT SUM(b.qty) AS q, SUM(b.free) AS fq, SUM(b.value) AS r FROM budget b LEFT JOIN product pr ON pr.code = b.product
+      WHERE b.ym IN (${yms.map(() => "?").join(",")})${bf.length ? " AND " + bf.join(" AND ") : ""}`).get(...yms, ...ba) : { q: 0, fq: 0, r: 0 });
+  const whole = bSum(months), pastB = bSum(months.filter((x) => x < cur)), curB = months.includes(cur) ? bSum([cur]) : { q: 0, fq: 0, r: 0 };
+  const toDate = { q: (pastB.q || 0) + (curB.q || 0) * share, fq: (pastB.fq || 0) + (curB.fq || 0) * share, r: (pastB.r || 0) + (curB.r || 0) * share };
+  // Actual domestic sales in the same months, under the golden rules and the same filters.
+  const af = [], aa = [];
+  const alist = (col, vals) => { if (vals) { af.push(`${col} IN (${vals.map(() => "?").join(",")})`); aa.push(...vals); } };
+  alist("channel", channels); alist("segment", segments); alist("bcat", cats);
+  const act = d.prepare(`SELECT SUM(q) AS q, SUM(fq) AS fq, SUM(r) AS r FROM v WHERE d >= ? AND d <= ? AND org = 'DOM'${af.length ? " AND " + af.join(" AND ") : ""}`)
+    .get(months[0] * 100 + 1, Number(asOf.replace(/-/g, "")), ...aa);
+  const pct = (a, b) => (b ? round((a / b) * 100, 1) : null);
+  const money = (v) => ({ rupees: round(v), crore: crore(v) });
+  const kpi = (actual, budgetWhole, budgetToDate, fmt) => ({ actual: fmt(actual), budget_whole_period: fmt(budgetWhole), budget_up_to_today: fmt(budgetToDate),
+    achievement_vs_budget_to_date_pct: pct(actual, budgetToDate), achievement_vs_whole_period_pct: pct(actual, budgetWhole),
+    variance_vs_budget_to_date: fmt(actual - budgetToDate), variance_vs_whole_period: fmt(actual - budgetWhole) });
+  const q = act.q || 0, fq = act.fq || 0, r = act.r || 0;
+  // Optional breakdown: each channel, segment or budget category against its own budget, furthest behind first.
+  let breakdown = null;
+  if (by) {
+    const bcol = { channel: "b.channel", segment: "pr.segment", category: "pr.bcat" }[by], acol = { channel: "channel", segment: "segment", category: "bcat" }[by];
+    const gb = (yms) => Object.fromEntries(d.prepare(`SELECT ${bcol} AS k, SUM(b.qty) AS q, SUM(b.value) AS r FROM budget b LEFT JOIN product pr ON pr.code = b.product
+      WHERE b.ym IN (${yms.map(() => "?").join(",") || "0"})${bf.length ? " AND " + bf.join(" AND ") : ""} GROUP BY ${bcol}`).all(...yms, ...ba).map((x) => [x.k, x]));
+    const past = gb(months.filter((x) => x < cur)), now = months.includes(cur) ? gb([cur]) : {};
+    const acts = Object.fromEntries(d.prepare(`SELECT ${acol} AS k, SUM(q) AS q, SUM(r) AS r FROM v WHERE d >= ? AND d <= ? AND org = 'DOM'${af.length ? " AND " + af.join(" AND ") : ""} GROUP BY ${acol}`)
+      .all(months[0] * 100 + 1, Number(asOf.replace(/-/g, "")), ...aa).map((x) => [x.k, x]));
+    const names = [...new Set([...Object.keys(past), ...Object.keys(now), ...Object.keys(acts)])].filter((k) => k && k !== "null");
+    breakdown = names.map((k) => {
+      const bud = (past[k]?.r || 0) + (now[k]?.r || 0) * share, a = acts[k]?.r || 0;
+      return { [by]: k, revenue_actual_crore: crore(a), revenue_budget_to_date_crore: crore(bud), achievement_pct: pct(a, bud), variance_crore: crore(a - bud),
+        quantity_actual: round(acts[k]?.q || 0), quantity_budget_to_date: round((past[k]?.q || 0) + (now[k]?.q || 0) * share) };
+    }).filter((x) => x.revenue_budget_to_date_crore || x.revenue_actual_crore).sort((x, y) => x.variance_crore - y.variance_crore);
+  }
+  const perUnit = (rev, qty) => (qty ? round(rev / qty, 2) : null);
+  return {
+    period, months: months.map((x) => `${String(x).slice(0, 4)}-${String(x).slice(4)}`), scope: { channels: channels || "all", segments: segments || "all", categories: cats || "all" },
+    sales_revenue: kpi(r, whole.r || 0, toDate.r, money),
+    sales_quantity: kpi(q, whole.q || 0, toDate.q, round),
+    total_quantity: kpi(q + fq, (whole.q || 0) + (whole.fq || 0), toDate.q + toDate.fq, round),
+    free_quantity: { actual: round(fq), budget_whole_period: round(whole.fq || 0), variance_vs_whole_period: round(fq - (whole.fq || 0)), achievement_pct: pct(fq, whole.fq || 0),
+      note: (whole.fq || 0) ? null : "The budget file has no free-quantity budget (it is zero), so free-quantity achievement cannot be worked out; the variance is simply the free quantity given." },
+    revenue_per_unit: { actual: perUnit(r, q), budget: perUnit(whole.r || 0, whole.q || 0), variance: perUnit(r, q) != null && perUnit(whole.r || 0, whole.q || 0) != null ? round(perUnit(r, q) - perUnit(whole.r || 0, whole.q || 0), 2) : null },
+    ...(breakdown ? { by, breakdown_furthest_behind_first: breakdown } : {}),
+    label: "Budget from the database table BUDGET_WIP: national, domestic, by channel and product. It cannot be split by branch. The dashboard reads its budget from an Excel file Vaani cannot see yet, so its figures may differ slightly.",
+  };
+}
+
 export function targetProgress(key, f, measure, period, asOf, category) {
   const d = open();
   if ((key.role === "scoped" && (key.reps || []).length) ) throw new Blocked("There are no targets per sales rep in the data yet.", "Ask about your sales against last year instead.");
