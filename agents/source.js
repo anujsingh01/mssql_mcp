@@ -50,3 +50,17 @@ export function createSource(stateFile = process.env.VAANI_AGENT_SOURCE_STATE ||
     failNextSend: (mode) => change((s) => { s.failNext = mode; }),
   };
 }
+
+// For work people ask for themselves (Today's Follow up and Assign): the real clock, and the company's own people
+// as the actors. There are no dealers or invoices here.
+export function createLiveSource(people = [], identity = { id: "vaani", name: "Vaani", role: "service", branches: ["*"] }) {
+  return {
+    label: "Vaani (live clock)",
+    now: () => new Date().toISOString(),
+    people: () => people,
+    person: (id) => people.find((p) => p.id === id) || null,
+    serviceIdentity: () => identity,
+    invoice: () => null,
+    dispute: () => null,
+  };
+}

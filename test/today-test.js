@@ -40,7 +40,9 @@ const { FACT, META, LISTS, finishCopy } = await import("../src/copy-schema.js");
   db.exec("COMMIT");
   finishCopy(db); db.close();
 }
-const { buildToday } = await import("../today/engine.js");
+const { buildToday: build, DEFAULTS } = await import("../today/engine.js");
+// These checks are about Vaani's shared limits, not the demo company's own (its pack has smaller ones).
+const buildToday = (key, opts = {}) => build(key, { rules: DEFAULTS, ...opts });
 const owner = { id: "owner", role: "owner", toolset: "sales" };
 const t = buildToday(owner);
 const all = [...t.action, ...t.watch, ...t.good];

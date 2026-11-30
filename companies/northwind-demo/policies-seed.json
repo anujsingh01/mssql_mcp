@@ -72,6 +72,24 @@
       "action": "close_ticket",
       "branches": "*",
       "mode": "review"
+    },
+    {
+      "agent": "sales",
+      "action": "read_today_finding",
+      "branches": "*",
+      "mode": "auto"
+    },
+    {
+      "agent": "sales",
+      "action": "schedule_recheck",
+      "branches": "*",
+      "mode": "auto"
+    },
+    {
+      "agent": "sales",
+      "action": "create_internal_task",
+      "branches": "*",
+      "mode": "auto"
     }
   ]
 }

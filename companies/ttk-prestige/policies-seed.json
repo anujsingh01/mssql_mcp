@@ -12,6 +12,9 @@
     { "agent": "finance", "action": "change_credit_limit", "branches": "*", "mode": "block" },
     { "agent": "service", "action": "read_dispute", "branches": "*", "mode": "auto" },
     { "agent": "service", "action": "report_dispute_status", "branches": "*", "mode": "auto" },
-    { "agent": "service", "action": "close_ticket", "branches": "*", "mode": "review" }
+    { "agent": "service", "action": "close_ticket", "branches": "*", "mode": "review" },
+    { "agent": "sales", "action": "read_today_finding", "branches": "*", "mode": "auto" },
+    { "agent": "sales", "action": "schedule_recheck", "branches": "*", "mode": "auto" },
+    { "agent": "sales", "action": "create_internal_task", "branches": "*", "mode": "auto" }
   ]
 }

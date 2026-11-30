@@ -248,3 +248,14 @@ button.crow:hover{background:var(--accent-soft)}
 .tgroup.watch .tbody .fine2,.tgroup.good .tbody .fine2{display:none}
 .todayhow summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .tgroup .tbody{color:var(--ink)}
+
+/* Today: follow up and assign */
+.tbadges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.tbadge{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.tbadge.due{background:#fdecd2;color:#8a4b00}
+.tbadge.task{background:#e3f4ec;color:#11684b}
+@media (prefers-color-scheme:dark){.tbadge.due{background:#4a3010;color:#ffd08a}.tbadge.task{background:#123a2c;color:#8fe0bf}}
+.tpanel{margin-top:8px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;display:flex;flex-direction:column;gap:6px}
+.tform{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tform select,.tform input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
+.tform select{flex:1 1 200px}.tform input[type=text]{flex:2 1 200px}

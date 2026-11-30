@@ -1,0 +1,27 @@
+{
+  "id": "sales",
+  "name": "Sales",
+  "goal": "Make sure what the Today screen raises gets followed up: check again on the day the person chose, and hand work to the right colleague as a task.",
+  "triggers": [
+    "request:today_follow_up",
+    "request:today_assign"
+  ],
+  "owner": {
+    "role": "Head of Sales",
+    "name": "to confirm"
+  },
+  "branches": "*",
+  "read_tools": [
+    "read_today_finding"
+  ],
+  "proposed_actions": [
+    "schedule_recheck",
+    "create_internal_task"
+  ],
+  "approval_role": "sales_manager",
+  "escalation": {
+    "role": "Head of Sales",
+    "after_hours": 72
+  },
+  "closure": "The person marks the finding done, or the assigned task is finished."
+}

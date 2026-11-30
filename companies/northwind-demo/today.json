@@ -1,0 +1,7 @@
+{
+  "_note": "What the made-up demo company counts as worth telling people about on Today. Its numbers are small, so the limits are smaller than a real company's.",
+  "quiet": { "min_days_silent": 10, "min_monthly_value": 1000, "min_order_days": 3, "rhythm_factor": 1.8 },
+  "pace": { "behind_pct": 97, "ahead_pct": 103, "min_gap": 50000 },
+  "category": { "min_change": 50000, "min_growth_pct": 5 },
+  "free": { "jump_factor": 1.3, "min_free_pieces": 20 }
+}

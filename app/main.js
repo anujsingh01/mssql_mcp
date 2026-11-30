@@ -462,19 +462,102 @@ async function getToday(personId) {
     const t = Date.now();
     todayCache.set(ck, runToday(who.key, hide).then((r) => { log("today", { personId, ms: Date.now() - t, action: r.action?.length, watch: r.watch?.length, good: r.good?.length, error: r.error }); if (r.error) todayCache.delete(ck); return r; }));
   }
-  return todayCache.get(ck);
+  const t = await todayCache.get(ck);
+  return t.error || t.unsupported ? t : { ...t, follow: await todayFollows(personId, t).catch((e) => { log("today follow-ups", e.message); return {}; }) };
 }
 // Everyone's Today is prepared in the background when Vaani starts and after each refresh of the copy, one
 // person at a time, so signing in shows it at once.
 async function warmToday() { for (const id of Object.keys(PEOPLE)) { try { await getToday(id); } catch {} } }
 if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST && !process.env.VAANI_WARMTEST) app.whenReady().then(() => setTimeout(warmToday, 4000));
-ipcMain.handle("today:mark", (_e, { personId, id, how, title }) => {
+ipcMain.handle("today:mark", async (_e, { personId, id, how, title }) => {
   if (!PEOPLE[personId] || !["done", "not_useful"].includes(how) || typeof id !== "string") return false;
+  // Done or Not useful also ends any follow-up Vaani was keeping on it.
+  try { const rt = await todayCases(), c = rt.openFor("sales", "today_finding", [recordId(personId, id)])[recordId(personId, id)]; if (c) rt.close(c.id, todayActor(personId), how === "done" ? "Marked done on the Today screen" : "Marked not useful"); } catch (e) { log("today mark close", e.message); }
   const marks = readMarks(personId), days = how === "done" ? 7 : 30;
   marks[id] = { how, until: Date.now() + days * 86400000, at: new Date().toISOString() };
   fs.writeFileSync(todayFile(personId), JSON.stringify(marks, null, 1));
   fs.appendFileSync(path.join(CO_DIR, "today-feedback.jsonl"), JSON.stringify({ at: new Date().toISOString(), person: personId, id, how, title: String(title || "").slice(0, 300) }) + "\n");
   return true;
+});
+
+// ---------- Today's Follow up and Assign, through the Sales department agent ----------
+// The person chooses; the agent's standing rules (Auto, Review or Block) decide whether it happens, and every step
+// is kept with its rule in the case store. Follow up: Vaani checks the finding again on the chosen day. Assign: a
+// task in Voice to Tick for a colleague. Kept apart from the Finance demo (real clock, the company's own people).
+const SRC_DIR = path.dirname(CFG.server);
+let todayCasesReady = null;
+const KEYS = PACK.json("keys.json");
+function todayActor(personId) {
+  const p = PEOPLE[personId], k = KEYS[p.key] || {};
+  return { id: personId, name: p.label, role: k.role, branches: k.role === "branch" && k.branches?.length ? k.branches : ["*"] };
+}
+function todayCases() {
+  if (!todayCasesReady) todayCasesReady = (async () => {
+    const [{ createRuntime }, { openStore }, { createLiveSource }] = await Promise.all(["runtime.js", "store.js", "source.js"].map(agentsImport));
+    return createRuntime({ store: openStore(path.join(CO_DIR, "today-cases.sqlite")), source: createLiveSource(Object.keys(PEOPLE).map(todayActor)) });
+  })();
+  return todayCasesReady;
+}
+const recordId = (personId, findingId) => `${personId}:${findingId}`;
+async function todayFollows(personId, t) {
+  const rt = await todayCases(), all = [...(t.action || []), ...(t.watch || [])];
+  const open = rt.openFor("sales", "today_finding", all.map((f) => recordId(personId, f.id)));
+  const out = {};
+  for (const f of all) {
+    const c = open[recordId(personId, f.id)]; if (!c) continue;
+    const done = rt.store.all("SELECT action, payload, status FROM proposals WHERE case_id = ? AND status = 'executed' ORDER BY created_at", c.id).map((x) => ({ ...x, payload: JSON.parse(x.payload) }));
+    const task = done.filter((x) => x.action === "create_internal_task").at(-1)?.payload;
+    out[f.id] = { case: c.id, status: c.status, recheck_at: c.status === "waiting" ? c.due_at : null, due_now: c.status === "waiting" && Date.parse(c.due_at) <= Date.now(),
+      task: task ? { owner: task.owner_name, due: task.due } : null };
+  }
+  return out;
+}
+function todayRequest(rt, personId, f, action, args, reason) {
+  const actor = todayActor(personId), day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  return rt.request({ department: "sales", record: { type: "today_finding", id: recordId(personId, f.id), branch: actor.branches.includes("*") ? "all" : actor.branches[0] },
+    actor, action, args, reason, eventId: `TODAY-${day}-${recordId(personId, f.id)}-${action}-${JSON.stringify(args)}`,
+    evidence: { finding: { id: f.id, title: f.title, detail: f.detail, how: f.how, seen_at: new Date().toISOString() } } });
+}
+const ruleSays = (p) => (p.status === "blocked" ? `Not allowed: ${p.reason}` : p.status === "pending_review" ? "This needs a manager's approval first; it is waiting in their inbox." : null);
+ipcMain.handle("today:followup", async (_e, { personId, finding, days }) => {
+  if (!PEOPLE[personId] || !finding?.id || ![1, 3, 7, 14].includes(days)) return { ok: false, error: "That follow-up could not be set." };
+  const rt = await todayCases();
+  const r = todayRequest(rt, personId, finding, "schedule_recheck", { days }, `${PEOPLE[personId].label} asked Vaani to check this again in ${days} day${days > 1 ? "s" : ""}.`);
+  if (!r.ok) return r;
+  const p = r.proposal, stop = ruleSays(p);
+  log("today follow up", { personId, finding: finding.id, days, mode: p.mode, status: p.status });
+  if (stop) return { ok: false, error: stop };
+  if (p.status !== "executed") { const x = rt.execute(p.id, todayActor(personId)); if (!x.executed) return { ok: false, error: x.reason || "The follow-up could not be set." }; }
+  const c = rt.wait(r.case.id, { on: `recheck:${finding.id}`, reason: "Asked from the Today screen", hours: days * 24, actor: todayActor(personId) });
+  return { ok: true, recheck_at: c.due_at, rule: p.reason };
+});
+ipcMain.handle("today:people", async () => {
+  const v = vttAuth(); if (!v) return { connected: false, people: [] };
+  try { const { boardPeople } = await import(require("node:url").pathToFileURL(path.join(SRC_DIR, "tasks.js")).href); return { connected: true, people: await boardPeople(v) }; }
+  catch (e) { log("today people", e.message); return { connected: true, people: [], error: e.message }; }
+});
+ipcMain.handle("today:assign", async (_e, { personId, finding, ownerId, ownerName, due, note }) => {
+  if (!PEOPLE[personId] || !finding?.id || !ownerId || !/^\d{4}-\d{2}-\d{2}$/.test(due || "")) return { ok: false, error: "Choose who and by when." };
+  const v = vttAuth(); if (!v) return { ok: false, error: "Sign in to Voice to Tick under Settings to hand work to a colleague." };
+  const rt = await todayCases();
+  // The same person and date again is the same task, whatever the note says.
+  const open = rt.openFor("sales", "today_finding", [recordId(personId, finding.id)])[recordId(personId, finding.id)];
+  if (open && rt.store.all("SELECT payload FROM proposals WHERE case_id = ? AND action = 'create_internal_task' AND status = 'executed'", open.id)
+    .some((x) => { const pl = JSON.parse(x.payload); return pl.owner_id === ownerId && pl.due === due; })) return { ok: true, repeated: true, owner: ownerName, due };
+  const title = String(finding.title).slice(0, 280), detail = [finding.detail, note && `Note: ${String(note).slice(0, 500)}`, finding.how].filter(Boolean).join("\n");
+  const r = todayRequest(rt, personId, finding, "create_internal_task", { title, owner_id: ownerId, owner_name: ownerName, due, detail },
+    `${PEOPLE[personId].label} handed this to ${ownerName} from the Today screen.`);
+  if (!r.ok) return r;
+  const p = r.proposal, stop = ruleSays(p);
+  log("today assign", { personId, finding: finding.id, mode: p.mode, status: p.status, repeated: !!r.repeated });
+  if (stop) return { ok: false, error: stop };
+  if (p.status === "executed") return { ok: true, repeated: true, owner: ownerName, due };
+  // The task is made in Voice to Tick first (it ignores a repeat of the same task), then the case keeps its reference.
+  let made;
+  try { const { pushTask } = await import(require("node:url").pathToFileURL(path.join(SRC_DIR, "tasks.js")).href); made = await pushTask(v, { id: personId, label: PEOPLE[personId].label }, { title, owner_id: ownerId, due, detail }); }
+  catch (e) { rt.store.run("UPDATE proposals SET status = 'failed', reason = ? WHERE id = ?", e.message, p.id); rt.store.note(r.case.id, new Date().toISOString(), "executor", "failed", { proposal: p.id, error: e.message }); return { ok: false, error: e.message }; }
+  const x = rt.execute(p.id, todayActor(personId), { done: { ref: made.task_id } });
+  return x.executed ? { ok: true, owner: made.owner, due } : { ok: false, error: x.reason };
 });
 
 // ---------- pinned tiles: each person's own home wall, kept on this Mac ----------

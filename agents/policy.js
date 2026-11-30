@@ -4,14 +4,16 @@
 const all = (b) => b === "*" || (Array.isArray(b) && b.includes("*"));
 const covers = (b, branch) => all(b) || b.includes(branch);
 
+// A charter (or person) with "*" works in every branch, so the other side's branches decide.
 export function effectiveBranches(actor, charter) {
   if (all(actor.branches)) return charter.branches;
+  if (all(charter.branches)) return actor.branches;
   return charter.branches.filter((b) => actor.branches.includes(b));
 }
 
 export function decide(store, charter, { action, branch, actor }) {
   if (![...charter.read_tools, ...charter.proposed_actions].includes(action)) return { mode: "block", reason: `"${action}" is not in the ${charter.name} charter.`, rule_ids: [] };
-  if (!effectiveBranches(actor, charter).includes(branch)) return { mode: "block", reason: `${branch} is outside the scope of ${actor.name || actor.id} and the ${charter.name} agent.`, rule_ids: [] };
+  if (!covers(effectiveBranches(actor, charter), branch)) return { mode: "block", reason: `${branch} is outside the scope of ${actor.name || actor.id} and the ${charter.name} agent.`, rule_ids: [] };
   const rules = store.all("SELECT * FROM rules WHERE agent = ? AND action = ? AND superseded_at IS NULL", charter.id, action)
     .filter((r) => covers(JSON.parse(r.branches), branch));
   if (!rules.length) return { mode: "block", reason: `No rule lets the ${charter.name} agent ${action.replace(/_/g, " ")} in ${branch}.`, rule_ids: [] };
