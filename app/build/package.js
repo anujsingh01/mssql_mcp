@@ -15,5 +15,14 @@ const [out] = await packager({
   },
 });
 const appPath = path.join(out, "Vaani.app");
-execSync(`codesign --force --deep --sign - "${appPath}"`, { stdio: "inherit" });
+// Sign with this Mac's own Apple certificate when there is one, so every new build is the same app to macOS:
+// the Keychain ("Always Allow") and microphone permissions carry over instead of being asked again after each
+// update (which also froze Vaani until someone clicked Allow). Without a certificate, an ad-hoc signature.
+let identity = "-";
+try {
+  const ids = execSync("security find-identity -v -p codesigning", { encoding: "utf8" });
+  identity = (ids.match(/\)\s+([0-9A-F]{40})\s+"(?:Developer ID Application|Apple Development)[^"]*"/) || [])[1] || "-";
+} catch {}
+execSync(`codesign --force --deep --sign ${identity} "${appPath}"`, { stdio: "inherit" });
+console.log("signed with", identity === "-" ? "an ad-hoc signature" : "this Mac's Apple certificate");
 console.log("built", appPath);

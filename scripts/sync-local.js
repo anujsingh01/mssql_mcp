@@ -37,6 +37,17 @@ const say = (o) => console.log(JSON.stringify(o));
 const t0 = Date.now();
 
 fs.mkdirSync(path.dirname(FILE), { recursive: true });
+// One refresh at a time: a second one (the app's morning refresh during a full rebuild, say) waits for the next run.
+const LOCK = FILE + ".lock";
+try { const fd = fs.openSync(LOCK, "wx"); fs.writeSync(fd, String(process.pid)); fs.closeSync(fd); }
+catch {
+  const holder = Number(fs.readFileSync(LOCK, "utf8")) || 0;
+  let alive = false; try { process.kill(holder, 0); alive = true; } catch {}
+  if (alive) { say({ step: "skipped", reason: `another refresh (process ${holder}) is already running` }); process.exit(0); }
+  fs.writeFileSync(LOCK, String(process.pid)); // left behind by a refresh that was stopped
+}
+process.on("exit", () => { try { if (Number(fs.readFileSync(LOCK, "utf8")) === process.pid) fs.rmSync(LOCK); } catch {} });
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(1)); // still releases the lock
 const tmp = FILE + ".building";
 const full = process.argv.includes("--full") || !fs.existsSync(FILE);
 if (full) { fs.rmSync(tmp, { force: true }); } else { fs.copyFileSync(FILE, tmp); }
@@ -49,10 +60,10 @@ const today = new Date(); const months = [];
 const first = full ? new Date(START + "T00:00:00Z") : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
 for (let m = new Date(first); m <= today; m.setUTCMonth(m.getUTCMonth() + 1)) months.push(m.toISOString().slice(0, 10));
 // Copies made before free quantity was added get the column now; a --full rebuild fills it for every month.
-if (!db.prepare("PRAGMA table_info(fact)").all().some((c) => c.name === "fq")) db.exec("ALTER TABLE fact ADD COLUMN fq REAL");
+for (const col of ["fq", "qn"]) if (!db.prepare("PRAGMA table_info(fact)").all().some((c) => c.name === col)) db.exec(`ALTER TABLE fact ADD COLUMN ${col} REAL`);
 say({ step: "start", full, months: months.length, file: FILE });
 
-const ins = db.prepare("INSERT INTO fact (d, b, c, p, t, o, q, r, rp, np, fq) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+const ins = db.prepare("INSERT INTO fact (d, b, c, p, t, o, q, r, rp, np, fq, qn) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
 for (const m of months) {
   const from = m.replace(/-/g, "");
   const next = new Date(m + "T00:00:00Z"); next.setUTCMonth(next.getUTCMonth() + 1);
@@ -62,7 +73,7 @@ for (const m of months) {
     SELECT CONVERT(int, CONVERT(char(8), s.BillingDate, 112)) AS d, s.BranchCode AS b, s.CustomerCode AS c, s.ProductCode AS p, s.TsoId AS t, s.SalesOrg AS o,
            SUM(${LINE.quantity}) AS q, SUM(${LINE.revenue}) AS r,
            SUM(CASE WHEN s.SaleQuantity > 0 THEN ${LINE.revenue} ELSE 0 END) AS rp,
-           SUM(CASE WHEN s.SaleQuantity > 0 THEN 1 ELSE 0 END) AS np, SUM(${LINE.free}) AS fq
+           SUM(CASE WHEN s.SaleQuantity > 0 THEN 1 ELSE 0 END) AS np, SUM(${LINE.free}) AS fq, SUM(${LINE.quantityRaw}) AS qn
     FROM dbo.Sales_Transactions_Detail s
     LEFT JOIN dbo.PB_Product_Master p ON p.Product_Code = s.ProductCode
     WHERE s.BillingDate >= @f AND s.BillingDate < @t AND s.BillingDate <= GETDATE() AND ${KEPT}
@@ -70,7 +81,7 @@ for (const m of months) {
     { params: { f: from, t: to }, maxRows: 3000000 });
   db.exec("BEGIN");
   db.prepare("DELETE FROM fact WHERE d >= ? AND d < ?").run(Number(from), Number(to));
-  for (const x of r.rows) ins.run(x.d, x.b, x.c, x.p, x.t, x.o, Number(x.q ?? 0), x.r == null ? null : Number(x.r), Number(x.rp ?? 0), x.np, Number(x.fq ?? 0));
+  for (const x of r.rows) ins.run(x.d, x.b, x.c, x.p, x.t, x.o, Number(x.q ?? 0), x.r == null ? null : Number(x.r), Number(x.rp ?? 0), x.np, Number(x.fq ?? 0), Number(x.qn ?? 0));
   db.exec("COMMIT");
   say({ step: "month", month: m.slice(0, 7), rows: r.rowCount, ms: Date.now() - t });
 }

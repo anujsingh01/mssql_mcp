@@ -34,6 +34,24 @@ export function registerInsight(server, key) {
       receipt: rcpt(key, "sales_trend", info, { compared_with: "Same month last year" }) };
   }));
 
+  server.registerTool("daily_sales", {
+    title: "Daily sales",
+    description: "Day by day pieces or domestic revenue for the last few days (default 7, ending on the latest day loaded, which may be today, still in progress; the answer names today and yesterday), each against the same weekday a week before and the same date last year. Use it for 'how were sales yesterday', 'on 25 November', 'this week day by day'. Pass as_of for a particular day. Show as a \"bar\" or \"line\" chart.",
+    inputSchema: { measure, days: z.number().int().min(1).max(31).default(7), as_of: z.string().optional().describe("Last day to show, like 2026-11-25. Defaults to the latest day loaded."), ...filters },
+  }, audited(key, "daily_sales", async ({ measure, days, as_of, ...f }) => {
+    const info = needCopy();
+    if (as_of && !/^\d{4}-\d{2}-\d{2}$/.test(as_of)) throw new Error("as_of must look like 2026-11-25");
+    if (as_of && as_of > info.data_as_of) throw new Error(`Sales are loaded up to ${info.data_as_of} only; ${as_of} is not in yet.`);
+    // The copy can hold part of the day it was made: that day is "today, in progress", and yesterday is the day before.
+    const madeOn = new Date(info.synced_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const yesterday = new Date(Date.parse(madeOn + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+    const rows = local.daily(key, f, measure, days, as_of || info.data_as_of, madeOn);
+    return { answer: { measure: measure === "revenue" ? "domestic revenue (rupees)" : "pieces", today: madeOn, yesterday, latest_day_loaded: info.data_as_of,
+      copy_made: new Date(info.synced_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), days: rows,
+      note: "One day swings with the weekday, holidays and billing runs: compare with the same weekday last week first, and say which day it was. A day marked in_progress is not over: never compare it as a full day." },
+      receipt: rcpt(key, "daily_sales", info, { compared_with: "Same weekday last week, and the same date last year" }) };
+  }));
+
   server.registerTool("target_progress", {
     title: "Progress against target",
     description: "Target against actual for this month, quarter, year so far or the whole financial year: the target, the target up to today, what is achieved, the achievement %, what is still needed and how much is needed per remaining day. Optional branch, region or budget category (e.g. MIXER GRINDER, COOKWARE). Domestic sales. Always mention the label: these are planning targets about 1% different from the dashboard.",
@@ -56,6 +74,16 @@ export function registerInsight(server, key) {
     const info = needCopy();
     return { answer: local.budgetVsActual(key, f, period, info.data_as_of, category, by),
       receipt: rcpt(key, "budget_vs_actual", info, { compared_with: "Budget (BUDGET_WIP), national by channel and product" }) };
+  }));
+
+  server.registerTool("customer_history", {
+    title: "One customer's history",
+    description: "One customer's domestic sales month by month (with the same month last year), across every code of that business your key covers: last order, days since, the usual gap between orders, branches and the products they bought most. Use it for 'tell me more about <customer>', 'why did <customer> stop ordering', 'show <customer>'s sales'. Give a name (part of it is fine) or a customer code. If several customers match, it returns them to choose from.",
+    inputSchema: { customer: z.string().describe("Customer name (or part of it) or customer code"), months: z.number().int().min(3).max(18).default(12) },
+  }, audited(key, "customer_history", async ({ customer, months }) => {
+    const info = needCopy();
+    return { answer: local.customerHistory(key, customer, months, info.data_as_of),
+      receipt: rcpt(key, "customer_history", info, { compared_with: "Same month last year" }) };
   }));
 
   server.registerTool("month_end_forecast", {

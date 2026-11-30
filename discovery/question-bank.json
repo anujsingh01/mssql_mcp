@@ -1,0 +1,55 @@
+{
+  "_note": "Shared by every company. Templates only: answers are stored per company, never here. Vaani rephrases each question in the person's own words and language. Topics follow the brief's six workbook topics.",
+  "version": 1,
+  "topics": [
+    { "id": "objective", "label": "Pilot objective", "opening": "What work do you want to improve first?",
+      "fields": [
+        { "id": "objective.work", "label": "Work to improve first", "ask": "What work do you want to improve first?", "required": true },
+        { "id": "objective.recent_case", "label": "A recent example", "ask": "Can you tell me about one recent time this work was slow or went wrong?" },
+        { "id": "objective.people", "label": "Who does it and who gains", "ask": "Who does this work today, and who would benefit most if it got better?", "required": true },
+        { "id": "objective.scope", "label": "Pilot boundary", "ask": "Which branches, teams or products should the pilot cover first?", "required": true },
+        { "id": "objective.success", "label": "Success measure", "ask": "How will you know the pilot worked? What number or result would change?", "required": true }
+      ] },
+    { "id": "workflow", "label": "Department workflow", "opening": "Walk me through the last time you did it, step by step.",
+      "fields": [
+        { "id": "workflow.trigger", "label": "What starts it", "ask": "What starts this work? A date, a request, an event?", "required": true },
+        { "id": "workflow.frequency", "label": "How often", "ask": "How often does it happen, and how long does it take today?", "required": true },
+        { "id": "workflow.steps", "label": "Steps", "ask": "What are the main steps, from start to finish?", "required": true },
+        { "id": "workflow.systems", "label": "Systems used", "ask": "Which systems, reports or spreadsheets do you use along the way?", "required": true },
+        { "id": "workflow.handoffs", "label": "Handoffs", "ask": "Where does the work pass from one person or team to another?" },
+        { "id": "workflow.definitions", "label": "Definitions of key terms", "ask": "When you say the key number, what exactly is counted and what is left out?", "required": true, "scoped": "term" },
+        { "id": "workflow.exceptions", "label": "Exceptions", "ask": "What are the usual exceptions, the cases handled differently?" },
+        { "id": "workflow.output", "label": "Desired output", "ask": "At the end, what should the person receive, and in what form?", "required": true }
+      ] },
+    { "id": "sources", "label": "Source discovery", "opening": "Which report would settle a disagreement about the numbers?",
+      "fields": [
+        { "id": "sources.truth", "label": "Source of truth", "ask": "If two people disagreed about the number, which report or system would settle it?", "required": true, "scoped": "measure" },
+        { "id": "sources.owner", "label": "Business owner of the source", "ask": "Who owns that report or system, the person who would answer questions about it?", "required": true },
+        { "id": "sources.other", "label": "Other sources and workarounds", "ask": "Are there spreadsheets, manual workarounds or other teams' reports involved too?" },
+        { "id": "sources.conflict_rule", "label": "Which source wins", "ask": "When two sources disagree, which one wins?" }
+      ] },
+    { "id": "details", "label": "Source details", "opening": "In that report, what does one row represent, and who owns it?",
+      "fields": [
+        { "id": "details.row", "label": "What one row means", "ask": "In that report, what does one row stand for: an invoice, a line, a ticket?", "required": true },
+        { "id": "details.ids", "label": "Identifiers across systems", "ask": "How do you match the same customer or item across systems? Which code or ID?" },
+        { "id": "details.refresh", "label": "Refresh and acceptable age", "ask": "How often is it updated, and how old can the data be and still be useful?", "required": true },
+        { "id": "details.sample", "label": "Approved sample", "ask": "Can someone share a recent sample of that report, so we can check our numbers against it?", "required": true },
+        { "id": "details.access", "label": "Access route", "ask": "How would Vaani get read access to it, and who in IT approves that?" }
+      ] },
+    { "id": "authority", "label": "Authority and IT", "opening": "Who may see this, and who can act on it?",
+      "fields": [
+        { "id": "authority.visibility", "label": "Who sees what", "ask": "Who should see which part? For example, should a branch manager see only their branch?", "required": true },
+        { "id": "authority.actions", "label": "Allowed, review and blocked actions", "ask": "What may the assistant do on its own, what needs a manager's yes, and what must it never do?", "required": true },
+        { "id": "authority.approver", "label": "Approvers", "ask": "Who approves an individual action, and who can change the standing rules?" },
+        { "id": "authority.hosting", "label": "Languages, hosting and data rules", "ask": "Which languages do people use, and are there rules about where data and voice recordings may go?" }
+      ] },
+    { "id": "agreement", "label": "Pilot agreement", "opening": "How will you know the demo is right?",
+      "fields": [
+        { "id": "agreement.normal_case", "label": "A normal case with its expected result", "ask": "Give me one ordinary case and the answer you would expect.", "required": true },
+        { "id": "agreement.exception_case", "label": "An exception case", "ask": "And one tricky case, with the answer you would expect." },
+        { "id": "agreement.validator", "label": "Who validates", "ask": "Who should check the demo's answers before it is signed off?", "required": true },
+        { "id": "agreement.targets", "label": "Speed and quality targets", "ask": "How fast and how accurate does it need to be?" },
+        { "id": "agreement.dates", "label": "Due dates and dependencies", "ask": "Are there dates to hit, or other teams we depend on?" }
+      ] }
+  ]
+}

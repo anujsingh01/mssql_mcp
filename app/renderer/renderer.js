@@ -7,7 +7,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-const LABELS = { target_progress: "target progress", budget_vs_actual: "budget", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", watchdog: "watchdog checks",
+const LABELS = { target_progress: "target progress", budget_vs_actual: "budget", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", customer_history: "customer history", daily_sales: "daily sales", watchdog: "watchdog checks",
   stock_summary: "stock on hand", stock_cover: "stock cover", internal_transfers: "transfers", service_scorecard: "service scorecard" };
 const SAY_IT = { "en-IN": "Tap the microphone and just talk", "hi-IN": "माइक दबाइए और बोलिए" };
 
@@ -39,9 +39,9 @@ async function signIn(p) {
   for (const q of SUGGEST[p.id] || []) { const b = el("button", "", q); b.onclick = () => { showTranscript(q, ""); ask(q); }; t.append(b); }
   $("historybox").replaceChildren(el("span", "eyebrow", "Earlier today")); $("historybox").hidden = true;
   await showHome();
-  // Vaani speaks first: the morning brief plays by itself the first time each person signs in each day.
+  // Vaani shows Today without a word; it reads it out at sign-in only if the person turned that on in Settings.
   const today = new Date().toISOString().slice(0, 10), seen = store.get("briefSeen", {});
-  if ($("autobrief").checked && seen[p.id] !== today) { seen[p.id] = today; store.set("briefSeen", seen); setTimeout(playBrief, 600); }
+  if ($("autobrief").checked && seen[p.id] !== today) { seen[p.id] = today; store.set("briefSeen", seen); setTimeout(() => todayRead(true), 600); }
 }
 function playBrief() { showTranscript("Morning brief", ""); ask(BRIEF[person.id], "Your morning brief", { brief: true }); }
 $("briefbtn").onclick = playBrief;
@@ -50,8 +50,8 @@ $("homebtn").onclick = () => showHome();
 $("speakbtn").onclick = () => { speakOn = !speakOn; store.set("speakOn", speakOn); paintSpeak(); if (!speakOn) stopSpeaking(); };
 function paintSpeak() { $("speakbtn").setAttribute("aria-pressed", String(speakOn)); $("speakbtn").textContent = `Speak: ${speakOn ? "on" : "off"}`; }
 paintSpeak();
-$("autobrief").checked = store.get("autoBrief", true);
-$("autobrief").onchange = () => store.set("autoBrief", $("autobrief").checked);
+$("autobrief").checked = store.get("autoToday", false); // off unless the person asks for it: Vaani speaks when asked
+$("autobrief").onchange = () => store.set("autoToday", $("autobrief").checked);
 
 // ---------- data freshness: the morning copy ----------
 function paintData(i) {
@@ -67,7 +67,7 @@ function paintData(i) {
   if (i.state === "failed" && i.error) toast(i.error);
   if (i.state === "ready") toast("Data copy refreshed.");
 }
-window.vaani.onData(paintData);
+window.vaani.onData((i) => { paintData(i); if (i.state === "ready" && person) todayPaint(true); });
 window.vaani.dataInfo().then(paintData);
 setInterval(() => window.vaani.dataInfo().then(paintData), 60 * 60 * 1000); // re-check every hour; refreshes when stale
 $("datachip").onclick = () => { window.vaani.dataRefresh(); paintData({ state: "syncing" }); };
@@ -200,27 +200,36 @@ $("copynotes").onclick = async () => {
 
 // ---------- voice in: a hands-free conversation you can interrupt ----------
 // Tap the microphone once: Vaani listens, notices when you pause, answers, then listens again.
-// While Vaani talks it keeps listening: start speaking and it stops and listens to you. Its own voice
-// from the speakers is recognised and ignored (words that match what it is saying). Tapping the
-// microphone, Space or Esc also cuts it off at once. Holding Space still works for one question.
+// While Vaani talks the microphone is closed, so it never hears its own voice from the speakers and takes it for
+// you; it opens again the moment Vaani stops. Tapping the microphone, Space or Esc cuts Vaani off at once.
+// With headphones, Settings can keep the microphone open while Vaani talks, so you can cut in just by talking
+// (its own words are then recognised and ignored). Holding Space still works for one question.
 let conversation = false, handsFree = store.get("handsFree", true), autoTurn = false;
+let bargeIn = store.get("bargeIn", false); // keep listening while Vaani talks (only sensible with headphones)
+let drop = false; // the listen that was open when Vaani started talking: whatever it caught is Vaani's own voice
+$("bargein").checked = bargeIn;
+$("bargein").onchange = () => { bargeIn = $("bargein").checked; store.set("bargeIn", bargeIn); };
+let quickEnd = null; // ends the listen early after a complete greeting
 let talking = false, heard = "", pending = null; // heard = everything Vaani said while this listen was open
 const BYE = /^(stop|bye|goodbye|thank you|thanks|that's all|that is all|बस|धन्यवाद|शुक्रिया)[.!\s]*$/i;
-const words = (s) => (String(s || "").toLowerCase().match(/[\p{L}\p{N}']+/gu) || []);
-/** Words you said that Vaani did not: short words and numbers (which speech writes as digits) do not count. */
-function novelWords(text) { const said = new Set(words(heard)); return words(text).filter((w) => !said.has(w) && w.length > 2 && !/^\d/.test(w)); }
-/** Drops Vaani's own words picked up before you started talking: keeps the text from the first point
- *  where two new words in a row appear (or a new word near the end). */
-function stripEcho(text) {
-  const said = new Set(words(heard)), toks = String(text || "").trim().split(/\s+/).filter(Boolean);
-  if (!heard.trim()) return toks.join(" ");
-  const isNew = (t) => { const k = words(t)[0]; return !!k && !said.has(k) && k.length > 2 && !/^\d/.test(k); };
-  for (let i = 0; i < toks.length; i++) if (isNew(toks[i]) && (isNew(toks[i + 1] || "") || i >= toks.length - 2)) return toks.slice(i).join(" ");
-  return "";
-}
+// Telling the person's words from Vaani's own voice lives in voice-logic.js, shared with the tests.
+const novelWords = (text) => VoiceLogic.novelWords(text, heard);
+const stripEcho = (text) => VoiceLogic.stripEcho(text, heard);
 window.vaani.onSpeak((s) => {
-  if (s.state === "start") { talking = true; heard += " " + (s.text || ""); if (conversation && !listening) listen(true, true); }
-  else if (s.state === "end") talking = false;
+  if (window.discoveryOn) return; // Discovery has its own conversation
+  if (s.state === "start") {
+    talking = true; heard += " " + (s.text || "");
+    if (!bargeIn) { if (listening) { drop = true; window.vaani.listenStop(); } return; }
+    if (conversation && !listening && !needsQuiet) listen(true, true);
+  } else if (s.state === "end") {
+    talking = false;
+    // The microphone was closed while Vaani talked, so nothing heard next can be its own voice: the person
+    // repeating Vaani's words ("good morning", "Moonstone") must not be thrown away as echo.
+    if (!bargeIn) heard = "";
+    // The microphone opens again once Vaani stops, unless it is still working on an answer (that answer is
+    // spoken next, and the conversation listens again after it).
+    if (!bargeIn && conversation && !busy && !needsQuiet) setTimeout(() => { if (conversation && !busy && !talking && !voiceQueued && !listening) listen(true, true); }, 350);
+  }
 });
 let voiceQueued = 0; // speech asked for but maybe still being prepared (ElevenLabs takes a few seconds)
 function interrupt() {
@@ -229,31 +238,41 @@ function interrupt() {
   setState(lang === "hi-IN" ? "जी, बोलिए…" : "Go ahead, I'm listening…");
 }
 window.vaani.onListen((m) => {
-  if (m.type === "ready") { listening = true; setMic(busy && !talking ? "working" : "listening"); if (!talking) setState(lang === "hi-IN" ? "सुन रही हूँ…" : conversation ? "Listening… just talk" : "Listening…"); }
+  if (window.discoveryOn) return; // Discovery has its own conversation
+  if (m.type === "ready") { listening = true; setMic(busy && !talking ? "working" : "listening"); if (!talking) setState(lang === "hi-IN" ? "सुन रही हूँ…" : needsVoice ? "Listening… say yes, no, a name, or next" : conversation ? "Listening… just talk" : "Listening…"); }
   else if (m.type === "partial") {
-    if (talking) { if (novelWords(m.text).length >= 2) { interrupt(); showTranscript(stripEcho(m.text), ""); } return; } // otherwise it is Vaani's own voice
+    if (drop) return;
+    if (talking) { if (VoiceLogic.isCuttingIn(m.text, heard)) { interrupt(); showTranscript(stripEcho(m.text), ""); } return; } // otherwise it is Vaani's own voice
     showTranscript(heard ? stripEcho(m.text) : m.text, "");
+    // A short reply like "I'm fine, thanks" or "great" needs no long wait for more words: answer after a short
+    // pause, like a person would. Greetings keep the usual wait, because the real question often follows them
+    // ("Good morning. How were sales yesterday?") and speech shows the words after a pause late.
+    clearTimeout(quickEnd);
+    const st = SmallTalk.reply(m.text, { lang, after: lastSmall });
+    if (st && (st.kind === "fine" || st.kind === "nice")) quickEnd = setTimeout(() => { if (listening && !talking) window.vaani.listenStop(); }, 1200);
   }
   else if (m.type === "final") { buffer = m.text || ""; }
   else if (m.type === "error") { setState("Voice problem"); showError(m.message); endConversation(); }
   else if (m.type === "ended") {
-    listening = false;
+    listening = false; clearTimeout(quickEnd);
+    if (drop) { drop = false; buffer = ""; return; } // closed because Vaani started talking: nothing here is the person's
     const raw = buffer.trim(), said = heard ? stripEcho(raw) : raw;
     heard = talking ? heard : "";
     if (said) showTranscript(said, "");
     if (!said) {
-      if (conversation && (raw || talking || busy)) { setTimeout(() => { if (conversation && !listening) listen(true, true); }, 200); return; } // only heard itself: keep listening
+      if (conversation && (raw || talking || busy)) { if (bargeIn || (!talking && !busy)) setTimeout(() => { if (conversation && !listening && (bargeIn || (!talking && !busy))) listen(true, true); }, 200); return; } // only heard itself: keep listening
       setMic(busy ? "working" : "idle");
       if (conversation) endConversation("Tap the microphone to talk again."); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]);
       return;
     }
-    if (conversation && BYE.test(said)) { interrupt(); endConversation(); window.vaani.filler("bye", lang, gender); return; }
+    if (conversation && BYE.test(said)) { interrupt(); endConversation(); needsEnd(); window.vaani.filler(/^(thank|thanks|धन्यवाद|शुक्रिया)/i.test(said) ? "thanks" : "bye", lang, gender); return; }
     if (busy) { pending = said; interrupt(); setState("Got it, I'll answer that next…"); return; } // still working on the last one
-    ask(said);
+    heardSomething(said);
   }
 });
 function listen(auto, keepTalking = false) {
-  if (listening) return;
+  if (listening || drop) return;
+  if (!bargeIn && keepTalking && (talking || voiceQueued)) return; // the microphone stays closed while Vaani talks
   if (!keepTalking) { stopSpeaking(); talking = false; heard = ""; }
   buffer = ""; if (!keepTalking) showTranscript("", "");
   if (!talking) setState("Opening the microphone…");
@@ -268,7 +287,7 @@ function endConversation(msg) {
   if (!busy) setState(msg || (SAY_IT[lang] || SAY_IT["en-IN"]));
 }
 $("mic").onclick = () => {
-  if (talking || voiceQueued) { interrupt(); if (!listening) listen(true, true); if (!conversation) { conversation = true; $("mic").classList.add("convo"); } return; } // cut Vaani off and listen
+  if (talking || voiceQueued) { interrupt(); if (!listening) listen(true, !needsQuiet); if (!conversation) { conversation = true; $("mic").classList.add("convo"); } return; } // cut Vaani off and listen
   if (busy) { window.vaani.cancel(); endConversation(); return; }
   if (conversation) { endConversation(); return; }
   if (listening) { stopListening(); return; }
@@ -281,7 +300,29 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => { if (e.code === "Space" && spaceDown) { e.preventDefault(); spaceDown = false; stopListening(); } });
 
-$("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("typedbox").value.trim(); if (!v) return; $("typedbox").value = ""; interrupt(); endConversation(); showTranscript(v, ""); if (busy) { pending = v; return; } ask(v); });
+$("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("typedbox").value.trim(); if (!v) return; $("typedbox").value = ""; interrupt(); endConversation(); showTranscript(v, ""); if (busy) { pending = v; return; } heardSomething(v); });
+/** What the person said or typed: an answer to a Voice to Tick question being read out (needs.js), else a question. */
+// A question about something on the Today screen ("tell me more about Moonstone", "the first one") carries that
+// finding along, so Vaani knows exactly what is meant (today.js).
+// Greetings and social talk ("good morning", "how are you?") get a reply at once, like a person (smalltalk.js).
+function heardSomething(text) {
+  needsHeard(text).then((done) => {
+    if (done) return;
+    const st = SmallTalk.reply(text, { lang, after: lastSmall });
+    lastSmall = st ? st.kind : null;
+    if (st) smallTalk(text, st); else ask(todayAbout(text), text);
+  });
+}
+let lastSmall = null; // what the last social reply was, so "great" after "how are you?" is an answer, not "nice"
+async function smallTalk(text, st) {
+  setState(st.say);
+  turns.push({ role: "user", content: text }, { role: "assistant", content: JSON.stringify({ say: st.say }) });
+  while (turns.length > 8) turns.shift();
+  if (speakOn) await speak(st.say);
+  if (st.kind === "night") { endConversation(st.say); return; }
+  // In a conversation the microphone opens again once Vaani stops talking (onSpeak); without speech, open it now.
+  if (conversation && !speakOn) setTimeout(() => { if (conversation && !busy && !listening) listen(true, true); }, 250);
+}
 
 // ---------- asking ----------
 let spokeEarly = false, speech = Promise.resolve();
@@ -303,10 +344,13 @@ async function ask(question, shownAs, opts = {}) {
   busy = true; spokeEarly = !!opts.quiet; speech = Promise.resolve();
   setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
   // Say something at once ("Good morning, let me pull your brief…") instead of a silent wait.
-  if (speakOn && !opts.quiet) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender);
+  // A question that opens with a greeting gets the greeting back first ("Very good morning! Let me check that.").
+  const hello = !opts.brief && SmallTalk.opener(shownAs || question, { lang });
+  if (speakOn && !opts.quiet) speech = hello ? speak(hello) : window.vaani.filler(opts.brief ? "brief" : "question", lang, gender);
+  if (hello) question = SmallTalk.withoutGreeting(question);
   const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang, !!opts.fresh);
   busy = false; setMic("idle");
-  if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending; pending = null; setTimeout(() => ask(q), 50); } return null; }
+  if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending; pending = null; setTimeout(() => heardSomething(q), 50); } return null; }
   if (res.error) { setState("Could not answer"); showError(res.error); if (conversation) endConversation(); return null; }
   const entry = { question: shownAs || question, asked: question, spec: res.spec, receipts: res.receipts || [], tools: res.tools || [], at: Date.now() };
   if (opts.quiet) return entry;
@@ -317,7 +361,7 @@ async function ask(question, shownAs, opts = {}) {
   await speech;
   finishSteps(); setState(SAY_IT[lang] || SAY_IT["en-IN"]);
   // Something said while Vaani was still working: answer it now.
-  if (pending) { const q = pending; pending = null; setTimeout(() => ask(q), 50); return entry; }
+  if (pending) { const q = pending; pending = null; setTimeout(() => heardSomething(q), 50); return entry; }
   // In a conversation, keep listening once Vaani has finished talking.
   if (conversation) setTimeout(() => { if (conversation && !busy && !listening) listen(true, true); }, 250);
   return entry;
@@ -357,8 +401,12 @@ async function showHome() {
   if (chart) { chart.destroy(); chart = null; }
   const hello = el("div", "card");
   hello.append(el("span", "eyebrow", "Your home"), el("div", "headline", `Hello, ${person.label}.`),
-    el("p", "say", "Hold the Space bar and ask, or play your morning brief. Pin any answer to keep it here; refresh it whenever you like."));
+    el("p", "say", "Here is what needs you today. Ask about anything by voice, or pin any answer to keep it here."));
   board.append(hello);
+  // Today (today.js): what needs action, what to watch and what is going well, worked out before anyone asks.
+  const today = el("div"); today.id = "todayslot"; board.append(today); todayPaint();
+  // Questions from Voice to Tick's agents (needs.js); stays empty when Vaani is not signed in to Voice to Tick.
+  const slot = el("div"); slot.id = "needsslot"; board.append(slot); needsPaint(); needsRefresh();
   const pins = await window.vaani.pins(person.id);
   if (!pins.length) { const c = el("div", "card emptywall"); c.append(el("span", "eyebrow", "Pinned"), el("p", "say", "Nothing pinned yet. After any answer, choose Pin this.")); board.append(c); return; }
   const head = el("div", "wallhead"); head.append(el("span", "eyebrow", `Pinned · ${pins.length}`));

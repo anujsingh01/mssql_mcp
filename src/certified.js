@@ -19,8 +19,8 @@ function stamp(result, info, offline) {
   return result;
 }
 
-const period = z.enum(["MTD", "QTD", "YTD"]).default("YTD")
-  .describe("MTD = this month so far, QTD = this quarter so far, YTD = this financial year so far (from 1 April). Always compared with the same dates last year.");
+const period = z.enum(["DAY", "WEEK", "MTD", "QTD", "YTD"]).default("YTD")
+  .describe("DAY = one day (as_of, or the latest day loaded, which is usually yesterday), WEEK = the 7 days ending on that day, MTD = this month so far, QTD = this quarter so far, YTD = this financial year so far (from 1 April). Always compared with the same dates last year.");
 const measure = z.enum(["quantity", "revenue"]).default("quantity")
   .describe("quantity = pieces sold (all sales organisations); revenue = domestic revenue in rupees");
 const asOf = z.string().optional().describe("Optional end date like 2026-11-08. Defaults to the latest data.");
@@ -80,7 +80,7 @@ export function registerCertified(server, key) {
 
   tool("sales_summary", {
     title: "Sales summary",
-    description: "Pieces sold and domestic revenue for this month, quarter or year so far, against the same dates last year. Filtered to the caller's key.",
+    description: "Pieces sold and domestic revenue for one day (yesterday or a date), the last 7 days, or this month, quarter or year so far, against the same dates last year. Filtered to the caller's key.",
     inputSchema: { period, as_of: asOf, ...filters },
   }, async ({ period, as_of, ...f }) => {
     const w = await windows(period, as_of);
@@ -174,7 +174,7 @@ export function registerCertified(server, key) {
 
   tool("top_list", {
     title: "Top products or customers",
-    description: "Top products or customers for this month, quarter or year so far, with last year's figure for the same dates. Customers are grouped by customer code, so spelling variants do not split them.",
+    description: "Top products or customers for a day, the last 7 days, or this month, quarter or year so far, with last year's figure for the same dates. Customers are grouped by customer code, so spelling variants do not split them.",
     inputSchema: {
       period, measure, as_of: asOf, ...filters,
       kind: z.enum(["products", "customers"]).default("products"),

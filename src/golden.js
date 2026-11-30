@@ -19,6 +19,8 @@ const REV0 = `s.InvoiceType IN ('ZSAM','ZSRE','ZBEN','ZBPY') OR s.RefDocType IN 
 const EQF = `ISNULL(TRY_CAST(p.Equivalent_Qty_Factor AS decimal(18,4)), 1)`;
 export const LINE = {
   quantity: `(CASE WHEN ${QTY0} THEN 0 ELSE CAST(s.SaleQuantity AS decimal(18,2)) END * ${EQF})`,
+  // Sales quantity without conversion (Power BI "Sales QTY w/o conversion"): the same lines, sets counted as one.
+  quantityRaw: `(CASE WHEN ${QTY0} THEN 0 ELSE CAST(s.SaleQuantity AS decimal(18,2)) END)`,
   // Free quantity (Power BI "Free Quantity"): free items, samples, benefits and buy-backs, in equivalent pieces.
   free: `(CASE WHEN s.ItemCategory IN ('TANN','RENN') OR ${REV0} THEN CAST(s.SaleQuantity AS decimal(18,2)) ELSE 0 END * ${EQF})`,
   revenue: `(CASE WHEN ${REV0} THEN 0 WHEN s.SalesOrg = 'DOM' THEN CAST(s.BasicPrice AS decimal(18,2)) + CAST(s.QTY_DISCOUNT AS decimal(18,2)) ELSE 0 END)`,
@@ -71,7 +73,7 @@ export async function dataAsOf() {
   return asOfCache.value;
 }
 
-/** Like-for-like windows. FY starts 1 April. End dates are exclusive. */
+/** Like-for-like windows: a day, the last 7 days, or month, quarter or year so far. FY starts 1 April. End dates are exclusive. */
 export async function windows(period, asOfArg) {
   return windowsFrom(period, asOfArg, await dataAsOf());
 }
@@ -82,7 +84,10 @@ export function windowsFrom(period, asOfArg, latest) {
   if (asOf > latest) throw new Error(`as_of ${asOf} is after the latest data (${latest}).`);
   const d = new Date(asOf + "T00:00:00Z");
   const y = d.getUTCFullYear(), m = d.getUTCMonth();
-  const start = period === "MTD" ? new Date(Date.UTC(y, m, 1))
+  // DAY is the one day (as_of, else the latest day loaded); WEEK the 7 days ending on it.
+  const start = period === "DAY" ? d
+    : period === "WEEK" ? new Date(d.getTime() - 6 * 86400000)
+    : period === "MTD" ? new Date(Date.UTC(y, m, 1))
     : period === "QTD" ? new Date(Date.UTC(y, m - (m % 3), 1))
     : new Date(Date.UTC(m >= 3 ? y : y - 1, 3, 1));
   const end = new Date(d.getTime() + 86400000);

@@ -6,8 +6,14 @@
 <title>Vaani</title>
 <link rel="stylesheet" href="style.css">
 <script src="vendor/chart.umd.js"></script>
+<script src="voice-logic.js" defer></script>
+<script src="smalltalk.js" defer></script>
 <script src="renderer.js" defer></script>
 <script src="cases.js" defer></script>
+<script src="discovery.js" defer></script>
+<script src="needs-words.js" defer></script>
+<script src="needs.js" defer></script>
+<script src="today.js" defer></script>
 </head>
 <body>
 <div class="drag"></div>
@@ -27,6 +33,7 @@
     <span class="brand"><img src="../build/vaani.png" alt="">Vaani</span>
     <span class="chip" id="personchip"></span>
     <button class="datachip" id="datachip" title="Click to refresh the data copy">Data: checking…</button>
+    <button class="needschip" id="needsbtn" title="Questions from Voice to Tick about tasks you gave" hidden>Needs you</button>
     <span class="sp"></span>
     <button class="ghost" id="homebtn">Home</button>
     <label class="ghost select">Language <select id="langsel" aria-label="Language you speak"></select></label>
@@ -34,6 +41,7 @@
     <label class="ghost select">Voice <select id="voicesel" aria-label="Voice"><option value="female">Female</option><option value="male">Male</option></select></label>
     <button class="ghost linkish" id="voicehint" hidden>Get better voices</button>
     <button class="ghost" id="speakbtn" aria-pressed="true">Speak: on</button>
+    <button class="ghost" id="discbtn">Discover</button>
     <button class="ghost" id="casesbtn">Cases</button>
     <button class="ghost" id="settingsbtn">Settings</button>
     <button class="ghost" id="switchbtn">Switch</button>
@@ -46,7 +54,7 @@
       </button>
       <div class="vstack">
         <div class="state" id="state">Tap the microphone and just talk</div>
-        <p class="hint">Tap once and talk naturally. Vaani answers when you pause, then listens again. Start talking any time to interrupt it. Say “thank you” or tap again to stop.</p>
+        <p class="hint">Tap once and talk naturally. Vaani answers when you pause, then listens again. To cut Vaani off, tap the microphone or press Esc. Say “thank you” or tap again to stop.</p>
         <div class="transcript" id="transcript" aria-live="polite"><span class="partial">Your words appear here.</span></div>
         <form class="typed" id="typed"><input id="typedbox" placeholder="Or type your question" aria-label="Type a question" autocomplete="off"><button type="submit">Ask</button></form>
       </div>
@@ -66,6 +74,42 @@
     </aside>
   </div>
   <div class="toast" id="toast" hidden role="status"></div>
+
+  <div class="overlay" id="discovery" hidden>
+    <section class="panel wide" role="dialog" aria-label="Discovery">
+      <div class="panelhead"><h2>Discovery <span class="chip" id="disccompany"></span></h2><button class="ghost" id="closedisc">Close</button></div>
+      <div class="field" id="discsetup">
+        <span class="eyebrow">What should Vaani learn, by talking with you?</span>
+        <label class="radio"><input type="radio" name="discmode" value="kpi" id="dm-kpi" checked> <b>Check our KPIs</b>: Vaani says how it counts each KPI and the number it gets; you say right or what's different (<span id="dm-kpicount"></span>)</label>
+        <label class="radio"><input type="radio" name="discmode" value="interview" id="dm-int"> <b>Tell us how you work</b>: an open conversation about a workflow, its sources and who owns what</label>
+        <div class="row"><select id="discws"></select></div>
+        <div class="row"><input type="text" id="discname" placeholder="Name of the new project, e.g. Month-end sales pilot" spellcheck="false"></div>
+        <div class="row"><input type="text" id="discperson" placeholder="Your name" spellcheck="false"><input type="text" id="discrole" placeholder="Your role" spellcheck="false">
+          <select id="discdept"><option>Sales</option><option>Finance</option><option>Service</option><option>Supply chain</option><option>Operations</option><option>IT</option><option>Management</option></select></div>
+        <div class="row"><button class="primary" id="discgo">Start talking</button><span class="fine2">Vaani asks, you answer in your own words. Say “read it back”, “skip” or “pause” any time.</span></div>
+      </div>
+      <div class="disctalk" id="disctalk" hidden>
+        <div class="discleft">
+          <button class="mic disc" id="discmic" data-state="idle" aria-label="Talk to Vaani">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
+          <p class="discstate" id="discstate"></p>
+          <p class="discq" id="discq"></p>
+          <p class="discyou" id="discyou"></p>
+          <div class="row"><button class="ghost" id="discread">Read it back</button><button class="ghost" id="discpause">Pause</button><button class="ghost" id="disctype">Type instead</button></div>
+          <div class="row" id="disctypebox" hidden><input type="text" id="disctext" placeholder="Type your answer" spellcheck="false"><button class="ghost" id="discsend">Send</button></div>
+        </div>
+        <div class="discright">
+          <span class="eyebrow" id="disccaughttitle">Understood from what you said</span>
+          <div id="disccaught" class="caught"></div>
+          <span class="eyebrow" id="disctopicstitle">Topics</span>
+          <div id="disctopics" class="topics"></div>
+          <span class="eyebrow">Waiting on</span>
+          <div id="discgaps" class="gaps"></div>
+        </div>
+      </div>
+    </section>
+  </div>
 
   <div class="overlay" id="cases" hidden>
     <section class="panel wide" role="dialog" aria-label="Cases">
@@ -153,11 +197,13 @@
         <div class="row"><input type="text" id="vttemail" placeholder="Your Voice to Tick email" autocomplete="off" spellcheck="false"><input type="password" id="vttpass" placeholder="Password" autocomplete="off"></div>
         <div class="row"><input type="text" id="vttcode" placeholder="Authenticator code (if asked)" autocomplete="off" inputmode="numeric"><button class="ghost" id="vttsignin">Sign in</button></div>
         <div class="row"><button class="ghost" id="vttdemo" hidden>Use the Voice to Tick demo on this Mac</button><button class="ghost" id="vttsignout" hidden>Sign out of Voice to Tick</button></div>
+        <p class="fine2" id="needsnote" hidden>This Voice to Tick server does not share its agents' questions with Vaani yet. Once Voice to Tick is updated, they appear on your home screen under Needs you.</p>
       </div>
 
       <div class="field">
         <span class="eyebrow">Morning brief</span>
-        <label class="radio"><input type="checkbox" id="autobrief" checked> Play my brief when I sign in (once a day)</label>
+        <label class="radio"><input type="checkbox" id="autobrief"> Read my Today screen when I sign in (once a day)</label>
+        <label class="radio"><input type="checkbox" id="bargein"> Let me cut Vaani off just by talking (only with headphones: through the speakers Vaani would hear itself)</label>
       </div>
     </section>
   </div>

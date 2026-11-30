@@ -188,3 +188,63 @@ button.crow:hover{background:var(--accent-soft)}
 .timeline{background:var(--bg);padding:8px 12px;display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line)}
 .tl{display:flex;flex-direction:column;font-size:12.5px}
 .policyrow select{font:inherit}
+/* Needs you: questions from Voice to Tick's agents about tasks given from Vaani */
+.needschip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:0;-webkit-app-region:no-drag;white-space:nowrap;background:color-mix(in srgb,var(--saffron) 22%,transparent);color:#8a5a00}
+@media (prefers-color-scheme: dark){.needschip{color:var(--saffron)}}
+.card.needs{gap:12px;border-color:color-mix(in srgb,var(--saffron) 55%,var(--line))}
+.need{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:12px}
+.need.mailbox{border-left:3px solid var(--saffron);padding-left:12px}
+.need.reading{border-left:3px solid var(--accent);padding-left:12px}
+.needq{font-weight:600;max-width:75ch}
+.need .fine2{max-width:75ch}
+.needbtns{display:flex;gap:8px;flex-wrap:wrap}
+.needbtns button{border-radius:999px;padding:6px 14px;font-size:13px}
+.needbtns button:disabled{opacity:.5;cursor:default}
+.needs .said{margin:0;color:var(--good);font-weight:600}
+/* Discovery screen */
+.disctalk{display:grid;grid-template-columns:1.1fr 1fr;gap:22px}
+.discleft{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.mic.disc{width:120px;height:120px}
+.discstate{margin:0;font-size:13px;color:var(--muted)}
+.discq{margin:0;font-size:18px;line-height:1.45;max-width:46ch}
+.discyou{margin:0;font-size:14px;color:var(--accent);min-height:1.4em;max-width:46ch}
+.discleft .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.discleft input{flex:1;min-width:220px;font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.discright{display:flex;flex-direction:column;gap:8px;min-width:0}
+.caught{display:flex;flex-direction:column;gap:8px}
+.caught .fact{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}
+.caught .fact.disputed{border-color:var(--saffron)}
+.caught .fact .k{font-size:11px;color:var(--muted)}.caught .fact .v{font-size:14px}
+.caught .fact .row{display:flex;gap:6px;margin-top:4px}
+.caught .fact input{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.topic{border:1px solid var(--line);border-radius:10px;padding:6px 9px;display:flex;flex-direction:column}
+.topic b{font-size:12.5px}.topic span{font-size:11.5px;color:var(--muted)}
+.topic.part{border-color:var(--saffron)}.topic.done{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 10%,transparent)}
+.gaps .gap{margin:0;font-size:13px}
+.field .row input[type=text]{min-width:0}
+.mic[data-state="speaking"]{background:var(--accent)}
+.caught .fact.kpi .kname{font-size:17px;font-weight:600}
+.caught .fact.kpi .num{font-size:20px;font-weight:700;color:var(--accent);margin-top:4px}
+.caught .fact.kpi.assumed{border-color:var(--saffron)}.caught .fact.kpi.unknown{border-color:#c0392b}
+
+/* Today: what needs action, what to watch, what is going well */
+.today{gap:12px}
+.todayline{font-family:var(--display);font-size:18px;font-weight:600}
+.tgroup{display:flex;flex-direction:column;gap:8px}
+.tgroup h3{margin:4px 0 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.tgroup.action h3,.tgroup.action .tmark{color:var(--bad)}
+.tgroup.watch h3,.tgroup.watch .tmark{color:#a86410}
+.tgroup.good h3,.tgroup.good .tmark{color:var(--good)}
+@media (prefers-color-scheme:dark){.tgroup.watch h3,.tgroup.watch .tmark{color:var(--saffron)}}
+.titem{display:flex;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.tgroup.action .titem{border-left:4px solid var(--bad)}
+.tgroup.watch .titem,.tgroup.good .titem{padding:8px 12px}
+.tmark{flex:none;width:16px;font-size:13px;line-height:22px}
+.tbody{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tbody p{margin:0}
+.tbody .fine2{margin-top:2px}
+.tacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.tgroup.watch .tbody .fine2,.tgroup.good .tbody .fine2{display:none}
+.todayhow summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.tgroup .tbody{color:var(--ink)}

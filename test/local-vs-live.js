@@ -18,6 +18,7 @@ const CASES = [
   ["why_did_it_move", { period: "QTD", measure: "revenue", by: "channel", as_of: AS_OF }], ["why_did_it_move", { period: "YTD", measure: "quantity", by: "product", top: 5, as_of: AS_OF }],
   ["why_did_it_move", { period: "MTD", measure: "revenue", by: "customer", top: 5, as_of: AS_OF }],
   ["branch_rank", { period: "YTD", measure: "quantity", as_of: AS_OF }],
+  ["sales_summary", { period: "DAY", as_of: AS_OF }], ["why_did_it_move", { period: "WEEK", measure: "revenue", by: "branch", as_of: AS_OF }],
   ["top_list", { period: "MTD", measure: "revenue", kind: "customers", n: 5, as_of: AS_OF }], ["top_list", { period: "YTD", measure: "quantity", kind: "products", n: 5, as_of: AS_OF }],
   ["lost_customers", { n: 5 }],
 ];

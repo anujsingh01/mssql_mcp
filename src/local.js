@@ -19,6 +19,8 @@ function open() {
   if (!db || m !== openedMtime) { try { db?.close(); } catch {} db = new DatabaseSync(FILE, { readOnly: true }); openedMtime = m; }
   return db;
 }
+/** The open copy itself, for checks that need their own queries (today/). Null when there is no copy. */
+export const openCopy = () => open();
 /** What the copy holds: { data_as_of, synced_at } or null when there is no copy. */
 export function localInfo() {
   const d = open(); if (!d) return null;
@@ -34,7 +36,7 @@ export function localIsFresh() {
 
 // ---------- the key's row filter, for the copy ----------
 const BRANCH_UNIVERSE = "region IN ('South','East','North','West') AND branch NOT IN ('SO US','SO Non-US')";
-function scope(key, f = {}, needDetail) {
+export function scope(key, f = {}, needDetail) {
   const parts = [], args = [];
   const inList = (col, vals) => { parts.push(`${col} IN (${vals.map(() => "?").join(",")})`); args.push(...vals); };
   const { branch, region, channel } = f;
@@ -142,6 +144,36 @@ export function trend(key, f, measure, months, asOf) {
     return { month: `${String(x.ym).slice(0, 4)}-${String(x.ym).slice(4)}`, value: round(x.v), same_month_last_year: ly == null ? null : round(ly), growth_pct: ly ? growth(x.v, ly) : null,
       ...(x.ym === curYm ? { partial: `1 to ${day} only, compared with the same dates last year` } : {}) };
   });
+}
+
+/** Day by day for the last `days` days up to asOf: each day against the same weekday a week before and the same
+ *  date last year. A single day swings with the weekday, holidays and billing runs, so both are given.
+ *  inProgress: the date the copy was made (India time); that day is only partly billed. */
+export function daily(key, f, measure, days, asOf, inProgress) {
+  const d = open(); const s = scope(key, f, false); const m = MEASURE[measure];
+  const dom = measure === "revenue" ? " AND org = 'DOM'" : "";
+  const end = new Date(asOf + "T00:00:00Z");
+  const iso = (x) => x.toISOString().slice(0, 10), num = (x) => Number(iso(x).replace(/-/g, ""));
+  const back = (x, n) => new Date(x.getTime() - n * 86400000);
+  const ly = (x) => { const y = new Date(x); y.setUTCFullYear(y.getUTCFullYear() - 1); return y; };
+  const first = back(end, days - 1);
+  const rows = d.prepare(`SELECT d, SUM(${m}) AS v FROM ${s.table} WHERE ((d >= ? AND d <= ?) OR (d >= ? AND d <= ?))${dom}${s.where} GROUP BY d`)
+    .all(num(back(first, 7)), num(end), num(ly(first)), num(ly(end)), ...s.args);
+  const by = new Map(rows.map((x) => [x.d, x.v]));
+  const val = (x) => by.get(num(x)) ?? 0;
+  // A day compared with a near-empty day (a Sunday, a holiday) gives silly percentages like +17,000%: none then.
+  let sum = 0; for (let i = 0; i < days; i++) sum += val(back(end, i));
+  const small = 0.1 * (sum / days);
+  const pct = (v, base) => base > small && base > 0 ? growth(v, base) : null;
+  const out = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const x = back(end, i), wk = back(x, 7), y = ly(x), v = val(x);
+    out.push({ date: iso(x), weekday: x.toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" }), value: round(v),
+      same_weekday_last_week: round(val(wk)), vs_last_week_pct: pct(v, val(wk)),
+      same_date_last_year: round(val(y)), vs_last_year_pct: pct(v, val(y)),
+      ...(inProgress && iso(x) >= inProgress ? { in_progress: "today, still being billed: not a full day yet" } : {}) });
+  }
+  return out;
 }
 
 /** Where this month will land: last year's full month scaled by this year's pace so far, and a simple run-rate. */
@@ -300,5 +332,53 @@ export function targetProgress(key, f, measure, period, asOf, category) {
     needed_per_day: daysLeft ? fmt(Math.max(0, fullTarget - achieved) / daysLeft) : null,
     this_month: hasCur ? { target: fmt(curTarget), achieved: fmt(curAchieved), achievement_pct: pct(curAchieved, curTarget), days_left: curDaysLeft, needed_per_day: curDaysLeft ? fmt(Math.max(0, curTarget - curAchieved) / curDaysLeft) : null } : null,
     label: "Planning targets from the database table SalesTargetsFY27. They are about 1% different from the dashboard's targets (₹1,936 Cr against ₹1,914 Cr for April to November), because the dashboard reads an Excel file Vaani cannot see yet.",
+  };
+}
+
+// ---------- one customer's history (copy only) ----------
+/** One customer's sales month by month, across every code of that business the key can see: the months, the
+ *  last order, the usual gap between orders, the branches and what they bought most. `customer` is a code or
+ *  part of the name. Several different businesses matching the name come back as a list to choose from. */
+export function customerHistory(key, customer, months, asOf) {
+  const d = open(); const s = scope(key, {}, true);
+  const q = String(customer || "").trim();
+  if (!q) throw new Error("Say which customer: a name or a customer code.");
+  const end = Number(asOf.replace(/-/g, ""));
+  const start = (() => { let y = Math.floor(end / 10000), m = Math.floor(end / 100) % 100 - (months - 1); while (m <= 0) { m += 12; y--; } return y * 10000 + m * 100 + 1; })();
+  const byCode = /^\d+$/.test(q);
+  const found = d.prepare(`SELECT customer_code AS code, MAX(customer) AS name, MAX(branch) AS branch FROM v
+    WHERE ${byCode ? "customer_code = ?" : "LOWER(customer) LIKE ?"} AND d >= ? AND org = 'DOM'${s.where} GROUP BY customer_code LIMIT 2000`)
+    .all(byCode ? q : `%${q.toLowerCase().replace(/\s+/g, "%")}%`, start - 10000, ...s.args);
+  if (!found.length) return { found: false, note: `No customer matching "${q}" among the customers your key covers, in the last ${months + 12} months.` };
+  // The same business often has one code per branch or state: codes sharing the exact name are one customer.
+  const names = [...new Set(found.map((x) => String(x.name || "").replace(/\s+/g, " ").trim().toLowerCase()))];
+  if (names.length > 1 && !byCode) {
+    const exact = names.find((n) => n === q.toLowerCase());
+    if (!exact) return { found: false, choose_one: [...new Set(found.map((x) => x.name))].slice(0, 15), note: "Several customers match. Ask again with the full name or a customer code." };
+  }
+  const name = byCode ? found[0].name : found.find((x) => names.length === 1 || String(x.name).replace(/\s+/g, " ").trim().toLowerCase() === q.toLowerCase()).name;
+  const codes = byCode ? [q] : found.filter((x) => String(x.name).replace(/\s+/g, " ").trim().toLowerCase() === String(name).replace(/\s+/g, " ").trim().toLowerCase()).map((x) => x.code);
+  const inC = `customer_code IN (${codes.map(() => "?").join(",")})`;
+  const rows = d.prepare(`SELECT d / 100 AS ym, SUM(r) AS r, SUM(q) AS q, COUNT(DISTINCT CASE WHEN r > 0 THEN d END) AS days FROM v WHERE ${inC} AND d >= ? AND d <= ? AND org = 'DOM'${s.where} GROUP BY d / 100`).all(...codes, start - 10000, end, ...s.args);
+  const by = new Map(rows.map((x) => [x.ym, x]));
+  const list = [];
+  for (let y = Math.floor(start / 10000), m = Math.floor(start / 100) % 100; y * 100 + m <= Math.floor(end / 100); m === 12 ? (m = 1, y++) : m++) {
+    const ym = y * 100 + m, x = by.get(ym), ly = by.get(ym - 100);
+    list.push({ month: `${y}-${String(m).padStart(2, "0")}`, revenue: money(x?.r || 0), pieces: round(x?.q || 0), order_days: x?.days || 0, revenue_same_month_last_year: money(ly?.r || 0) });
+  }
+  // An order day is a day with sales; a day with only returns or credit notes is not an order.
+  const days = d.prepare(`SELECT d FROM v WHERE ${inC} AND d >= ? AND d <= ? AND org = 'DOM'${s.where} GROUP BY d HAVING SUM(r) > 0 ORDER BY d`).all(...codes, start - 10000, end, ...s.args).map((x) => x.d);
+  const asDate = (n) => new Date(Date.UTC(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100));
+  const gaps = days.slice(1).map((x, i) => Math.round((asDate(x) - asDate(days[i])) / 86400000)).sort((a, b) => a - b);
+  const last = days.at(-1);
+  const products = d.prepare(`SELECT MAX(product) AS product, MAX(category) AS category, SUM(r) AS r FROM v WHERE ${inC} AND d >= ? AND d <= ? AND org = 'DOM'${s.where} GROUP BY product_code ORDER BY r DESC LIMIT 5`).all(...codes, start, end, ...s.args);
+  const branches = d.prepare(`SELECT branch, SUM(r) AS r FROM v WHERE ${inC} AND d >= ? AND d <= ? AND org = 'DOM'${s.where} GROUP BY branch ORDER BY r DESC`).all(...codes, start, end, ...s.args);
+  return {
+    found: true, customer: name, codes: codes.length, months: list,
+    last_order: last ? `${String(last).slice(0, 4)}-${String(last).slice(4, 6)}-${String(last).slice(6)}` : null,
+    days_since_last_order: last ? Math.round((asDate(end) - asDate(last)) / 86400000) : null,
+    usual_days_between_orders: gaps.length ? gaps[gaps.length >> 1] : null,
+    branches: branches.map((b) => ({ branch: b.branch, revenue: money(b.r) })),
+    top_products: products.map((p) => ({ product: p.product, category: p.category, revenue: money(p.r) })),
   };
 }

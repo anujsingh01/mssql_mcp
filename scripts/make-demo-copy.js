@@ -44,7 +44,7 @@ for (let d = new Date(Date.UTC(2025, 3, 1)); Number(d.toISOString().slice(0, 10)
     const p = products[Math.floor(rnd() * products.length)][0];
     const lift = (fy26 ? 1.12 : 1) * (c.branch === "K01" && (m === 8 || m === 9) ? 1.6 : 1) * ([11, 12, 1, 2].includes(m) ? 1.15 : 1);
     const q = Math.max(1, Math.round((2 + rnd() * 10) * lift)), r = q * price[p] * (0.95 + rnd() * 0.1), free = rnd() < 0.05 ? 1 : 0;
-    fact.push([n, c.branch, c.code, p, `R${c.branch}`, "DOM", q, Math.round(r), Math.round(r), 1, free]);
+    fact.push([n, c.branch, c.code, p, `R${c.branch}`, "DOM", q, Math.round(r), Math.round(r), 1, free, q]);
   }
 }
 ins("fact", fact);

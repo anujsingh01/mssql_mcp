@@ -1,0 +1,7 @@
+{
+  "_note": "What TTK counts as worth telling people about on their Today screen. Anything left out uses Vaani's shared defaults (today/engine.js). Money is in rupees.",
+  "quiet": { "min_days_silent": 30, "min_monthly_value": 100000, "max_days_silent": 120 },
+  "pace": { "behind_pct": 95, "ahead_pct": 105, "min_gap": 2500000 },
+  "category": { "min_change": 2500000, "min_growth_pct": 10 },
+  "free": { "jump_factor": 1.5, "min_free_pieces": 1000 }
+}

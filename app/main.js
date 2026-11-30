@@ -22,7 +22,7 @@ fs.mkdirSync(CO_DIR, { recursive: true });
 if (PACK.id === "ttk-prestige") for (const f of fs.readdirSync(app.getPath("userData")).filter((f) => /^(feedback\.jsonl|training-examples\.jsonl|cases\.sqlite|finance-service-state\.json|pins-.*\.json)$/.test(f))) {
   try { if (!fs.existsSync(path.join(CO_DIR, f))) fs.renameSync(path.join(app.getPath("userData"), f), path.join(CO_DIR, f)); } catch {}
 }
-const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual"];
+const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual", "customer_history", "daily_sales"];
 const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task",
   "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
 const BUILTINS_OFF = "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite,MultiEdit";
@@ -50,6 +50,9 @@ function createWindow() {
   return win;
 }
 if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST && !process.env.VAANI_WARMTEST) app.whenReady().then(() => {
+  // Open the Keychain once, now, before the window: if macOS asks to allow Vaani, it asks at start-up instead of
+  // freezing Vaani in the middle of a conversation the first time a saved key is needed.
+  try { const t = Date.now(); if (safeStorage.isEncryptionAvailable()) safeStorage.decryptString(safeStorage.encryptString("vaani")); log("keychain ready", { ms: Date.now() - t }); } catch (e) { log("keychain", e.message); }
   if (!app.isPackaged && process.platform === "darwin") app.dock.setIcon(path.join(__dirname, "build/vaani.png"));
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -77,8 +80,9 @@ ipcMain.handle("listen:start", (e, lang, auto) => {
   if (!LANG_NAMES[lang]) lang = "en-IN";
   const send = (m) => { log("voice", m); if (!e.sender.isDestroyed()) e.sender.send("listen:event", m); };
   log("voice start", lang);
-  // Hands-free: a 1.3-second pause ends the sentence; 8 seconds of silence ends listening.
-  listener = spawn(HELPER, auto ? [lang, "--auto", "1.3", "8"] : [lang], { stdio: ["pipe", "pipe", "pipe"] });
+  // Hands-free: a 1.8-second pause ends the sentence (3.3 seconds when it plainly is not finished, such as
+  // "tell me more about…"); 8 seconds of silence ends listening.
+  listener = spawn(HELPER, auto ? [lang, "--auto", "1.8", "8"] : [lang], { stdio: ["pipe", "pipe", "pipe"] });
   readline.createInterface({ input: listener.stdout }).on("line", (l) => { try { send(JSON.parse(l)); } catch {} });
   listener.on("error", (err) => send({ type: "error", message: `The voice helper did not start: ${err.message}` }));
   listener.stderr.on("data", (d) => log("voice stderr", String(d)));
@@ -154,6 +158,7 @@ async function elevenTTS(text, v, file, key = elKey()) {
 const synth = (text, v, file) => (v.engine === "elevenlabs" ? elevenTTS(text, v, file) : microsoftTTS(text, v.id, file));
 const announce = (e, state, text) => { try { if (!e.sender.isDestroyed()) e.sender.send("speak:state", { state, text }); } catch {} };
 ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId }) => {
+  if (process.env.VAANI_UITEST) return true; // screen tests stay silent
   if (speaking) speaking.kill("SIGTERM");
   const seq = ++speakSeq;
   text = String(text || "").slice(0, 2000);
@@ -293,7 +298,15 @@ ipcMain.handle("vtt:demo", async (_e, url) => {
   try { const L = JSON.parse(fs.readFileSync(DEMO_LOGIN, "utf8")); return vttSignIn(url, L.email, L.password); }
   catch { return { ok: false, error: "The Voice to Tick demo login was not found on this Mac." }; }
 });
-ipcMain.handle("vtt:signout", () => { const s = readSettings(); delete s.vtt; writeSettings(s); for (const b of brains.values()) b.stop(); brains.clear(); return true; });
+ipcMain.handle("vtt:signout", () => { const s = readSettings(); delete s.vtt; writeSettings(s); needs.forget(); for (const b of brains.values()) b.stop(); brains.clear(); return true; });
+
+// ---------- Needs you: the questions Voice to Tick's agents ask about the tasks this person gave from Vaani ----------
+// Asked and answered with the same Voice to Tick sign-in (the token stays here); without a sign-in nothing shows.
+const needs = require("./needs.js");
+ipcMain.handle("needs:list", async () => { const r = await needs.list(vttAuth()); if (r.problem) log("needs you", r.problem); return r; });
+ipcMain.handle("needs:answer", async (_e, { id, option } = {}) => { const r = await needs.answer(vttAuth(), id, option); log("needs you answered", { ok: r.ok, status: r.status }); return r; });
+// The address comes from the saved sign-in, never from the screen.
+ipcMain.handle("needs:account", () => { const u = needs.accountUrl(vttAuth()?.url); if (u) shell.openExternal(u); return !!u; });
 
 // ---------- feedback: a tester's correction kept with the exact answer, tools and receipts, for review ----------
 const FEEDBACK = path.join(CO_DIR, "feedback.jsonl");
@@ -331,12 +344,14 @@ const PHRASES = {
   "en-IN": {
     question: () => ["Let me check that for you.", "Sure, one moment.", "Got it, pulling the numbers now.", "Okay, looking into it."],
     brief: () => [`${greeting("en")} Let me pull together your brief.`],
-    bye: () => ["Okay, I'll be here when you need me."],
+    thanks: () => ["You're welcome! I'm here whenever you need me."],
+    bye: () => ["Okay, talk to you soon. Bye!"],
   },
   "hi-IN": {
     question: (g) => g === "male" ? ["ज़रूर, मैं अभी देखता हूँ।", "एक पल, आंकड़े निकाल रहा हूँ।", "ठीक है, देखता हूँ।"] : ["ज़रूर, मैं अभी देखती हूँ।", "एक पल, आंकड़े निकाल रही हूँ।", "ठीक है, देखती हूँ।"],
     brief: (g) => [`${greeting("hi")} आपकी आज की रिपोर्ट तैयार ${g === "male" ? "कर रहा" : "कर रही"} हूँ।`],
-    bye: () => ["ठीक है, जब ज़रूरत हो, बुला लीजिए।"],
+    thanks: () => ["आपका स्वागत है! जब ज़रूरत हो, बुला लीजिए।"],
+    bye: () => ["ठीक है, फिर मिलते हैं।"],
   },
 };
 function greeting(l) {
@@ -359,9 +374,14 @@ async function makeClip(v, text) {
 /** Record every phrase for this language and voice in the background, so they play instantly later. */
 async function prepareClips(lang, gender) {
   const v = voiceFor(lang, gender);
-  for (const kind of ["question", "brief", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
+  for (const kind of ["question", "brief", "thanks", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
 }
-ipcMain.handle("voice:prepare", (_e, lang, gender) => { prepareClips(lang, gender); return true; });
+ipcMain.handle("voice:prepare", (_e, lang, gender) => {
+  prepareClips(lang, gender);
+  // Load the speech model for this language now, without the microphone, so the first tap listens at once.
+  if (!listener && LANG_NAMES[lang]) { const t = Date.now(); const w = spawn(HELPER, ["--warm", lang]); w.on("error", () => {}); w.on("exit", () => log("voice warm", { lang, ms: Date.now() - t })); }
+  return true;
+});
 ipcMain.handle("filler", async (e, { kind, lang, gender }) => {
   const list = PHRASES[lang]?.[kind]?.(gender) || PHRASES["en-IN"][kind](gender);
   const text = list[Math.floor(Math.random() * list.length)];
@@ -399,6 +419,7 @@ function startSync(sender) {
   let err = ""; syncing.stderr.on("data", (d) => { err += d; });
   syncing.on("close", async (code) => {
     syncing = null; log("copy refresh end", { code, err: err.slice(-300) });
+    if (code === 0) setTimeout(warmToday, 1000);
     send({ state: code === 0 ? "ready" : "failed", ...(await localInfo()), error: code === 0 ? null : (/ESOCKET|ETIMEOUT|connect/i.test(err) ? "The database could not be reached. Is the VPN on?" : "The refresh failed.") });
   });
 }
@@ -409,6 +430,52 @@ ipcMain.handle("data:info", async (e) => {
   return { ...i, stale, syncing: !!syncing };
 });
 ipcMain.handle("data:refresh", (e) => { startSync(e.sender); return true; });
+
+// ---------- Today: what needs action, what to watch and what is going well, before anyone asks ----------
+// Worked out from the morning copy by ../today (run as its own process so the screen never waits on it), with the
+// person's own key. Kept until the copy changes. "Done" hides a finding for a week, "Not useful" for a month; every
+// mark is also written down, so later steps can learn what each person finds useful.
+const TODAY = path.join(path.dirname(CFG.server), "../scripts/today.js");
+const todayFile = (personId) => path.join(CO_DIR, `today-${String(personId).replace(/[^a-z0-9-]/gi, "")}.json`);
+const readMarks = (personId) => { try { return JSON.parse(fs.readFileSync(todayFile(personId), "utf8")); } catch { return {}; } };
+const todayCache = new Map();
+function hiddenIds(personId) {
+  const now = Date.now();
+  return Object.entries(readMarks(personId)).filter(([, m]) => m.until > now).map(([id]) => id);
+}
+function runToday(keyId, hide) {
+  return new Promise((resolve) => {
+    const p = spawn(CFG.node, [TODAY, "--key", keyId, ...(hide.length ? ["--hide", hide.join(",")] : [])],
+      { env: { ...process.env, VAANI_COMPANY: PACK.id, PATH: `${path.dirname(CFG.node)}:/usr/bin:/bin` } });
+    let out = ""; p.stdout.on("data", (d) => { out += d; });
+    p.on("error", (e) => resolve({ error: e.message }));
+    p.on("close", () => { try { resolve(JSON.parse(out)); } catch { resolve({ error: "Today could not be worked out." }); } });
+  });
+}
+ipcMain.handle("today:get", (_e, personId) => getToday(personId));
+async function getToday(personId) {
+  const who = PEOPLE[personId]; if (!who) return { error: "Unknown person." };
+  const info = await localInfo();
+  if (!info.exists) return { error: "The morning copy is not on this computer yet. It is being made now; Today appears when it is ready." };
+  const hide = hiddenIds(personId), ck = `${personId}|${info.synced_at}|${hide.join(",")}`;
+  if (!todayCache.has(ck)) {
+    const t = Date.now();
+    todayCache.set(ck, runToday(who.key, hide).then((r) => { log("today", { personId, ms: Date.now() - t, action: r.action?.length, watch: r.watch?.length, good: r.good?.length, error: r.error }); if (r.error) todayCache.delete(ck); return r; }));
+  }
+  return todayCache.get(ck);
+}
+// Everyone's Today is prepared in the background when Vaani starts and after each refresh of the copy, one
+// person at a time, so signing in shows it at once.
+async function warmToday() { for (const id of Object.keys(PEOPLE)) { try { await getToday(id); } catch {} } }
+if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST && !process.env.VAANI_WARMTEST) app.whenReady().then(() => setTimeout(warmToday, 4000));
+ipcMain.handle("today:mark", (_e, { personId, id, how, title }) => {
+  if (!PEOPLE[personId] || !["done", "not_useful"].includes(how) || typeof id !== "string") return false;
+  const marks = readMarks(personId), days = how === "done" ? 7 : 30;
+  marks[id] = { how, until: Date.now() + days * 86400000, at: new Date().toISOString() };
+  fs.writeFileSync(todayFile(personId), JSON.stringify(marks, null, 1));
+  fs.appendFileSync(path.join(CO_DIR, "today-feedback.jsonl"), JSON.stringify({ at: new Date().toISOString(), person: personId, id, how, title: String(title || "").slice(0, 300) }) + "\n");
+  return true;
+});
 
 // ---------- pinned tiles: each person's own home wall, kept on this Mac ----------
 const pinFile = (personId) => path.join(CO_DIR, `pins-${String(personId).replace(/[^a-z0-9-]/gi, "")}.json`);
@@ -456,7 +523,7 @@ ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); return true;
 // conversation, so "only the South" just works.
 // USER and LOGNAME let Claude Code find its sign-in in the Mac keychain, however Vaani was opened.
 function claudeEnv() {
-  const u = os.userInfo().username, v = vttAuth();
+  const u = os.userInfo().username, v = process.env.VAANI_UITEST ? null : vttAuth(); // screen tests skip the keychain
   return { ...process.env, VAANI_COMPANY: PACK.id, PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
     // The key server inherits these and uses them for Voice to Tick tasks (never written to a file).
     ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}) };
@@ -638,6 +705,62 @@ ipcMain.handle("cases:state", async (_e, personId) => {
     inbox: rt.inbox(personId).map((x) => ({ ...x, history: rt.history(x.case.id) })),
     rules: me?.role === "policy_admin" ? rt.rules() : null, actions: rt.charters.finance.proposed_actions, branches: rt.charters.finance.branches };
 });
+// ---------- Discovery Mode: learning how a company works, by voice ----------
+// The interview lives in ../discovery (shared with its tests); records are kept in the company's own data folder.
+const DISC_DIR = path.join(path.dirname(CFG.server), "../discovery");
+const discImport = (f) => import(require("node:url").pathToFileURL(path.join(DISC_DIR, f)).href);
+let discReady = null, discModel = null, discKpi = null;
+function discovery() {
+  if (!discReady) discReady = (async () => {
+    const [{ openDiscovery }, { createInterview }, { warmClaude, provider }] = await Promise.all(["store.js", "interview.js", "model.js"].map(discImport));
+    if (usingOwn()) {
+      const { openAiCompatible } = await import(require("node:url").pathToFileURL(path.join(BRAIN_DIR, "providers.js")).href);
+      const own = readSettings().own;
+      discModel = provider(openAiCompatible({ baseUrl: own.url, model: own.model, apiKey: ownKey() || "none", extraBody: { chat_template_kwargs: { enable_thinking: false } } }));
+    } else discModel = warmClaude({ claudePath: CFG.claude, env: claudeEnv(), model: CFG.model, log });
+    const store = openDiscovery();
+    return { store, iv: createInterview({ store, model: (x) => discModel(x) }) };
+  })();
+  return discReady;
+}
+// The KPI walk-through reads the company's KPI list and works numbers out from its copy; rebuilt at each start
+// so a fresh morning copy is used.
+async function kpiReview() {
+  const { store } = await discovery();
+  const [{ createKpiReview }, { createKpiEngine, loadKpis }] = await Promise.all(["kpi-review.js", "kpi-engine.js"].map(discImport));
+  const kpis = loadKpis();
+  if (!kpis.length) return null;
+  try { discKpi?.engine.close(); } catch {}
+  const engine = createKpiEngine();
+  discKpi = { engine, kr: createKpiReview({ store, model: (x) => discModel(x), engine, kpis }) };
+  return discKpi.kr;
+}
+ipcMain.handle("discovery:state", async (_e, sessionId) => {
+  const { iv } = await discovery(), ws = iv.workspaces();
+  const s = sessionId ? iv.session(sessionId) : null;
+  const wsId = s?.workspace_id || ws[0]?.id;
+  const kpiCount = fs.existsSync(PACK.file("kpis.json")) ? PACK.json("kpis.json").kpis.length : 0;
+  return { company: PACK.company.name, workspaces: ws, session: s, coverage: wsId ? iv.coverage(wsId) : null, gaps: wsId ? iv.gaps(wsId) : [], topics: iv.bank.topics.map((t) => ({ id: t.id, label: t.label })),
+    kpiCount, progress: wsId && discKpi ? discKpi.kr.progress(wsId) : null };
+});
+ipcMain.handle("discovery:start", async (_e, { workspaceId, name, person, role, department, lang, mode }) => {
+  const { iv } = await discovery();
+  const ws = workspaceId ? { id: workspaceId } : iv.startWorkspace({ name: name || (mode === "kpi" ? "KPI check" : "Discovery"), sponsor: person, coordinator: person, departments: [department] });
+  log("discovery session", { workspace: ws.id, person, department, lang, mode });
+  if (mode === "kpi") { const kr = await kpiReview(); if (!kr) return { error: `${PACK.company.name} has no KPI list yet.` }; return { ...kr.openKpiSession({ workspaceId: ws.id, person, role, department, lang }), mode: "kpi" }; }
+  return { ...iv.openSession({ workspaceId: ws.id, person, role, department, lang }), mode: "interview" };
+});
+ipcMain.handle("discovery:turn", async (_e, { sessionId, turnId, text }) => {
+  const { iv, store } = await discovery();
+  const kpiMode = store.session(sessionId)?.mode === "kpi";
+  try { const r = kpiMode ? await (discKpi?.kr || await kpiReview()).submit({ sessionId, turnId, text }) : await iv.submitTurn({ sessionId, turnId, text }); log("discovery turn", { sessionId, intent: r.intent, facts: r.facts?.length, ms: r.ms }); return r; }
+  catch (e) { log("discovery turn failed", e.message); return { error: e.message, say: "Sorry, something went wrong. Could you say that again?" }; }
+});
+ipcMain.handle("discovery:readback", async (_e, { workspaceId, lang }) => (await discovery()).iv.readBack(workspaceId, lang));
+ipcMain.handle("discovery:confirm", async (_e, { sessionId, ids }) => (await discovery()).iv.confirmFacts(sessionId, ids));
+ipcMain.handle("discovery:edit", async (_e, { sessionId, n, value }) => (await discovery()).iv.editFact(sessionId, n, value));
+app.on("before-quit", () => { try { discModel?.stop?.(); } catch {} });
+
 ipcMain.handle("cases:history", async (_e, caseId) => (await cases()).history(caseId));
 ipcMain.handle("cases:step", async () => {
   const rt = await cases();

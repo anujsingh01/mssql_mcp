@@ -1,0 +1,992 @@
+{
+  "_note": "TTK Prestige's own KPI set (from the Power BI hand-over, 53 KPIs). Each has Vaani's current understanding, how it is calculated from the company's copy, and a status: understood, assumed (Vaani's best reading, to confirm) or unknown (needs a definition). Discovery confirms or corrects each one.",
+  "source": "docs/Power BI Dashboard - AI POC.pdf",
+  "kpis": [
+    {
+      "id": "free_qty",
+      "name": "Free Quantity",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Free items, samples, benefits and buy-backs, counted in pieces, this year so far, from 1 April.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "fq",
+          "p": "YTD"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "free_qty_py",
+      "name": "Free Quantity PY",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Free Quantity for the same dates last year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "fq",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "Is PY the same dates last year, or the whole of last year?"
+    },
+    {
+      "id": "new_gen_qty",
+      "name": "New Gen Sales Quantity",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for New Gen products only.",
+      "calc": null,
+      "unit": "pieces",
+      "status": "unknown",
+      "ask": "Which products count as New Gen?"
+    },
+    {
+      "id": "qty_raw",
+      "name": "Sales QTY w/o conversion",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "The same pieces as Sales Quantity, but sets counted as one each (no conversion), this year so far, from 1 April.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "qn",
+          "p": "YTD"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "qty_raw_py",
+      "name": "Sales QTY w/o conversion PY",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Quantity without conversion for the same dates last year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "qn",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "Is PY the same dates last year?"
+    },
+    {
+      "id": "sales_qty",
+      "name": "Sales Quantity",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Pieces sold, all sales organisations: sets counted by their pieces, free items, samples and credit or debit notes counted as zero, and stock transfers (ZGST) and ZCR3 credit notes left out, this year so far, from 1 April.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "YTD"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "sales_qty_k",
+      "name": "Sales Quantity (K)",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity shown in thousands.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "YTD"
+        }
+      },
+      "unit": "thousand pieces",
+      "status": "understood"
+    },
+    {
+      "id": "sales_qty_cy_full",
+      "name": "Sales Quantity CY Full",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for the whole current financial year, ignoring any date filter.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "CY_FULL"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "Is this the whole financial year so far, regardless of the date picked on the dashboard?"
+    },
+    {
+      "id": "sales_qty_prev_day",
+      "name": "Sales Quantity Previous Day",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for the previous day.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "PREV_DAY"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "Is the previous day yesterday's calendar date, or the last day with billing?"
+    },
+    {
+      "id": "sales_qty_prev_month",
+      "name": "Sales Quantity Previous Month",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for the whole previous calendar month.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "PREV_MONTH"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "sales_qty_py",
+      "name": "Sales Quantity PY",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for the same dates last year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "How is Sales Quantity PY different from PY (Like-to-Like)?"
+    },
+    {
+      "id": "sales_qty_py_full",
+      "name": "Sales Quantity PY Full Period",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for the whole of last financial year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "PY_FULL"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "sales_qty_py_ltl",
+      "name": "Sales Quantity PY (Like-to-Like)",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity for the same dates last year. I treat this the same as Sales Quantity PY.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "q",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "Does like-to-like mean the same dates only, or also only the same branches or customers?"
+    },
+    {
+      "id": "total_qty",
+      "name": "Total Quantity",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Sales Quantity plus Free Quantity, this year so far, from 1 April.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "YTD"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "Is Total Quantity sales plus free pieces?"
+    },
+    {
+      "id": "total_qty_cy_full",
+      "name": "Total Quantity CY Full",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Total Quantity for the whole current financial year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "CY_FULL"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_prev_day",
+      "name": "Total Quantity Previous Day",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Total Quantity for the previous day.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "PREV_DAY"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_prev_month",
+      "name": "Total Quantity Previous Month",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Total Quantity for the whole previous calendar month.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "PREV_MONTH"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_py",
+      "name": "Total Quantity PY",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Total Quantity for the same dates last year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_py_full",
+      "name": "Total Quantity PY Full Period",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Total Quantity for the whole of last financial year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "PY_FULL"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_py_ltl",
+      "name": "Total Quantity PY (Like-to-Like)",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "Total Quantity for the same dates last year.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "total",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "total_sales_qty",
+      "name": "Total Sales Quantity",
+      "group": "Quantity",
+      "owner": "Sales",
+      "understanding": "I don't know how this differs from Total Quantity.",
+      "calc": null,
+      "unit": "pieces",
+      "status": "unknown",
+      "ask": "How is Total Sales Quantity different from Total Quantity?"
+    },
+    {
+      "id": "new_gen_revenue",
+      "name": "New Gen Sales Revenue",
+      "group": "Revenue",
+      "owner": "Finance",
+      "understanding": "Sales Revenue for New Gen products only.",
+      "calc": null,
+      "unit": "rupees",
+      "status": "unknown",
+      "ask": "Which products count as New Gen?"
+    },
+    {
+      "id": "revenue",
+      "name": "Sales Revenue",
+      "group": "Revenue",
+      "owner": "Finance",
+      "understanding": "Domestic sales at basic price plus quantity discount, with samples and benefits at zero and stock transfers and ZCR3 credit notes left out, this year so far, from 1 April.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        }
+      },
+      "unit": "rupees",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_capped",
+      "name": "Sales Revenue (Capped)",
+      "group": "Revenue",
+      "owner": "Finance",
+      "understanding": "Sales Revenue with some cap applied.",
+      "calc": null,
+      "unit": "rupees",
+      "status": "unknown",
+      "ask": "What is the cap, and what does it apply to?"
+    },
+    {
+      "id": "revenue_cy_full",
+      "name": "Sales Revenue CY Full",
+      "group": "Revenue",
+      "owner": "Finance",
+      "understanding": "Sales Revenue for the whole current financial year, ignoring any date filter.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "r",
+          "p": "CY_FULL"
+        }
+      },
+      "unit": "rupees",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_per_unit",
+      "name": "Sales Revenue Per Unit",
+      "group": "Revenue",
+      "owner": "Finance",
+      "understanding": "Domestic revenue divided by domestic pieces sold, this year so far, from 1 April.",
+      "calc": {
+        "op": "ratio",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "rq",
+          "p": "YTD"
+        }
+      },
+      "unit": "rupees per piece",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_per_unit_py",
+      "name": "Sales Revenue Per Unit PY",
+      "group": "Revenue",
+      "owner": "Finance",
+      "understanding": "Revenue per piece for the same dates last year.",
+      "calc": {
+        "op": "ratio",
+        "a": {
+          "m": "r",
+          "p": "PY"
+        },
+        "b": {
+          "m": "rq",
+          "p": "PY"
+        }
+      },
+      "unit": "rupees per piece",
+      "status": "understood"
+    },
+    {
+      "id": "target_qty",
+      "name": "Target Quantity",
+      "group": "Target",
+      "owner": "Sales",
+      "understanding": "Pieces target: planning targets from the target table, for every month of this year up to and including this month.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "tq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "pieces",
+      "status": "assumed",
+      "ask": "The dashboard reads targets from an Excel file Vaani can't see. Is the target for this month counted in full, or only up to today?"
+    },
+    {
+      "id": "target_revenue",
+      "name": "Target Revenue",
+      "group": "Target",
+      "owner": "Finance",
+      "understanding": "Revenue target: planning targets from the target table, for every month of this year up to and including this month.",
+      "calc": {
+        "op": "value",
+        "a": {
+          "m": "tr",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "rupees",
+      "status": "assumed",
+      "ask": "Is the target for this month counted in full, or only up to today?"
+    },
+    {
+      "id": "target_revenue_per_unit",
+      "name": "Target Revenue Per Unit",
+      "group": "Target",
+      "owner": "Finance",
+      "understanding": "Target revenue divided by target pieces.",
+      "calc": {
+        "op": "ratio",
+        "a": {
+          "m": "tr",
+          "p": "YTD_MONTHS"
+        },
+        "b": {
+          "m": "tq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "rupees per piece",
+      "status": "understood"
+    },
+    {
+      "id": "free_qty_ach_budget",
+      "name": "Free Quantity Achievement vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Free Quantity divided by the free-quantity budget, against the budget for every month of this year up to and including this month.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "fq",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "bfq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "assumed",
+      "ask": "The budget file has no free-quantity budget. Should there be one?"
+    },
+    {
+      "id": "free_qty_var_budget",
+      "name": "Free Quantity Variance vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Free Quantity minus the free-quantity budget.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "fq",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "bfq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "qty_ach_budget",
+      "name": "Sales Quantity Achievement vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Domestic pieces divided by the pieces budget, against the budget for every month of this year up to and including this month.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "rq",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "bq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "assumed",
+      "ask": "Is this month's budget counted in full, or only up to today?"
+    },
+    {
+      "id": "qty_var_budget",
+      "name": "Sales Quantity Variance vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Domestic pieces minus the pieces budget.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "rq",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "bq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_ach_budget",
+      "name": "Sales Revenue Achievement vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Sales Revenue divided by the revenue budget, against the budget for every month of this year up to and including this month.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "br",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "rpu_var_budget",
+      "name": "Sales Revenue Per Unit Variance vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Revenue per piece minus the budget's revenue per piece.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "op": "ratio",
+          "a": {
+            "m": "r",
+            "p": "YTD"
+          },
+          "b": {
+            "m": "rq",
+            "p": "YTD"
+          }
+        },
+        "b": {
+          "op": "ratio",
+          "a": {
+            "m": "br",
+            "p": "YTD_MONTHS"
+          },
+          "b": {
+            "m": "bq",
+            "p": "YTD_MONTHS"
+          }
+        }
+      },
+      "unit": "rupees per piece",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_var_budget",
+      "name": "Sales Revenue Variance vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Sales Revenue minus the revenue budget.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "br",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "rupees",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_ach_budget",
+      "name": "Total Quantity Achievement vs Budget",
+      "group": "vs Budget",
+      "owner": "Finance",
+      "understanding": "Domestic sales plus free pieces, divided by the budget's sales plus free pieces.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "dtotal",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "btotal",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "qty_raw_growth_py",
+      "name": "Sales Quantity Without Conversion Growth vs PY",
+      "group": "vs Last Year",
+      "owner": "Sales",
+      "understanding": "Growth of quantity without conversion against the same dates last year.",
+      "calc": {
+        "op": "growth",
+        "a": {
+          "m": "qn",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "qn",
+          "p": "PY"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "qty_raw_var_py",
+      "name": "Sales Quantity Without Conversion Variance vs PY",
+      "group": "vs Last Year",
+      "owner": "Sales",
+      "understanding": "Quantity without conversion this year minus the same dates last year.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "qn",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "qn",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "qty_growth_py",
+      "name": "Sales Quantity Growth vs PY",
+      "group": "vs Last Year",
+      "owner": "Sales",
+      "understanding": "Growth of Sales Quantity against the same dates last year.",
+      "calc": {
+        "op": "growth",
+        "a": {
+          "m": "q",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "q",
+          "p": "PY"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "qty_var_py",
+      "name": "Sales Quantity Variance vs PY",
+      "group": "vs Last Year",
+      "owner": "Sales",
+      "understanding": "Sales Quantity this year minus the same dates last year.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "q",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "q",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_growth_py",
+      "name": "Sales Revenue Growth vs PY",
+      "group": "vs Last Year",
+      "owner": "Finance",
+      "understanding": "Growth of Sales Revenue against the same dates last year.",
+      "calc": {
+        "op": "growth",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "r",
+          "p": "PY"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "rpu_var_py",
+      "name": "Sales Revenue Per Unit Variance vs PY",
+      "group": "vs Last Year",
+      "owner": "Finance",
+      "understanding": "Revenue per piece this year minus revenue per piece on the same dates last year.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "op": "ratio",
+          "a": {
+            "m": "r",
+            "p": "YTD"
+          },
+          "b": {
+            "m": "rq",
+            "p": "YTD"
+          }
+        },
+        "b": {
+          "op": "ratio",
+          "a": {
+            "m": "r",
+            "p": "PY"
+          },
+          "b": {
+            "m": "rq",
+            "p": "PY"
+          }
+        }
+      },
+      "unit": "rupees per piece",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_var_py",
+      "name": "Sales Revenue Variance vs PY",
+      "group": "vs Last Year",
+      "owner": "Finance",
+      "understanding": "Sales Revenue this year minus the same dates last year.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "r",
+          "p": "PY"
+        }
+      },
+      "unit": "rupees",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_growth_py",
+      "name": "Sales Total Quantity Growth vs PY",
+      "group": "vs Last Year",
+      "owner": "Sales",
+      "understanding": "Growth of Total Quantity against the same dates last year.",
+      "calc": {
+        "op": "growth",
+        "a": {
+          "m": "total",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "total",
+          "p": "PY"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_var_py",
+      "name": "Sales Total Quantity Variance vs PY",
+      "group": "vs Last Year",
+      "owner": "Sales",
+      "understanding": "Total Quantity this year minus the same dates last year.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "total",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "total",
+          "p": "PY"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "qty_ach_target",
+      "name": "Sales Quantity Achievement vs Target",
+      "group": "vs Target",
+      "owner": "Sales",
+      "understanding": "Domestic pieces divided by the pieces target, for the months so far.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "rq",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "tq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "qty_var_target",
+      "name": "Sales Quantity Variance vs Target",
+      "group": "vs Target",
+      "owner": "Sales",
+      "understanding": "Domestic pieces minus the pieces target.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "rq",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "tq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "pieces",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_ach_target",
+      "name": "Sales Revenue Achievement vs Target",
+      "group": "vs Target",
+      "owner": "Finance",
+      "understanding": "Sales Revenue divided by the revenue target, for the months so far.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "tr",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "understood"
+    },
+    {
+      "id": "rpu_var_target",
+      "name": "Sales Revenue Per Unit Variance vs Target",
+      "group": "vs Target",
+      "owner": "Finance",
+      "understanding": "Revenue per piece minus the target's revenue per piece.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "op": "ratio",
+          "a": {
+            "m": "r",
+            "p": "YTD"
+          },
+          "b": {
+            "m": "rq",
+            "p": "YTD"
+          }
+        },
+        "b": {
+          "op": "ratio",
+          "a": {
+            "m": "tr",
+            "p": "YTD_MONTHS"
+          },
+          "b": {
+            "m": "tq",
+            "p": "YTD_MONTHS"
+          }
+        }
+      },
+      "unit": "rupees per piece",
+      "status": "understood"
+    },
+    {
+      "id": "revenue_var_target",
+      "name": "Sales Revenue Variance vs Target",
+      "group": "vs Target",
+      "owner": "Finance",
+      "understanding": "Sales Revenue minus the revenue target.",
+      "calc": {
+        "op": "variance",
+        "a": {
+          "m": "r",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "tr",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "rupees",
+      "status": "understood"
+    },
+    {
+      "id": "total_qty_ach_target",
+      "name": "Total Quantity Achievement vs Target",
+      "group": "vs Target",
+      "owner": "Sales",
+      "understanding": "Domestic sales plus free pieces, divided by the pieces target.",
+      "calc": {
+        "op": "achievement",
+        "a": {
+          "m": "dtotal",
+          "p": "YTD"
+        },
+        "b": {
+          "m": "tq",
+          "p": "YTD_MONTHS"
+        }
+      },
+      "unit": "percent",
+      "status": "assumed",
+      "ask": "Is Total Quantity compared with the same pieces target as Sales Quantity?"
+    }
+  ]
+}
