@@ -18,50 +18,70 @@ async function todayPaint(force) {
   const t = await todayLoad(force);
   if ($("todayslot") === slot) slot.replaceChildren(todayCard(t));
 }
-function todayWaiting() { const c = el("div", "card today"); c.append(el("span", "eyebrow", "Today"), el("p", "say", "Looking through your numbers for what needs you today…")); return c; }
+// The greeting, the date and how fresh the numbers are; shown while Today is still being worked out, too.
+function todayHead(t) {
+  const h = el("div", "todayhead"), left = el("div");
+  const hour = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(new Date()));
+  const part = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const day = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" });
+  const upto = t?.as_of ? ` · sales up to ${new Date(t.as_of).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}` : "";
+  left.append(el("h1", "", `${part}, ${person.label}`), el("p", "", day + upto));
+  h.append(left);
+  if (t && (t.action?.length || t.watch?.length || t.good?.length)) {
+    const read = el("button", "soft"); read.append(todayIcon("play", "sm"), document.createTextNode(todayReading ? "Stop" : "Read it to me"));
+    read.onclick = () => (todayReading ? todayStop() : todayRead());
+    h.append(read);
+  }
+  return h;
+}
+function todayIcon(name, cls = "") { const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), u = document.createElementNS(ns, "use"); s.setAttribute("class", `ic ${cls}`); u.setAttribute("href", `#i-${name}`); s.append(u); return s; }
+function todayWaiting() { const c = el("div", "card today"); c.append(todayHead(null), el("p", "say", "Looking through your numbers for what needs you today…")); return c; }
 
 function todayCard(t) {
   const c = el("div", "card today");
-  const head = el("div", "wallhead");
-  head.append(el("span", "eyebrow", t.as_of ? `Today · data up to ${new Date(t.as_of).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "Today"));
-  if (t.action?.length || t.watch?.length || t.good?.length) {
-    const read = el("button", "ghost", todayReading ? "Stop" : "▶ Read it to me");
-    read.onclick = () => (todayReading ? todayStop() : todayRead());
-    head.append(read);
-  }
-  c.append(head);
+  c.append(todayHead(t));
   if (t.error || t.unsupported) { c.append(el("p", "say", t.error || t.unsupported)); return c; }
-  if (t.headline) c.append(el("div", "todayline", t.headline.text));
-  c.append(todayGroup("action", "Action today", "●", t.action, "Nothing needs your action today."));
-  if (t.watch.length) c.append(todayGroup("watch", "Keep an eye on", "▲", t.watch));
-  if (t.good.length) c.append(todayGroup("good", "Going well", "✓", t.good));
+  // The month so far, then how many things sit in each group: the numbers come from Today itself.
+  const sum = el("div", "summary");
+  const stat = (k, v, d, tone) => { const x = el("div"); x.append(el("span", "", k), el("b", "", v)); if (d) x.append(el("span", tone || "", d)); return x; };
+  const hl = t.headline;
+  if (hl?.revenue != null) sum.append(stat("This month so far", todayMoney(hl.revenue), hl.growth_pct != null ? `${hl.growth_pct >= 0 ? "+" : "−"}${Math.abs(hl.growth_pct)}% on last year` : "", hl.growth_pct >= 0 ? "good" : "bad"));
+  else if (hl) sum.append(stat("This month so far", "", hl.text));
+  sum.append(stat("Needs your action", String(t.action.length), t.action.length ? "today" : "nothing today"),
+    stat("Keep an eye on", String(t.watch.length), ""), stat("Going well", String(t.good.length), ""));
+  c.append(sum);
+  c.append(todayGroup("action", "Needs your action", "alert", t.action, "Nothing needs your action today."));
+  if (t.watch.length) c.append(todayGroup("watch", "Keep an eye on", "watch", t.watch));
+  if (t.good.length) c.append(todayGroup("good", "Going well", "ok", t.good));
   const how = el("details", "todayhow"); how.append(el("summary", "", "How Vaani worked this out"), el("p", "fine2", t.how || ""));
   c.append(how);
   return c;
 }
+// Rupees the Indian way, for the summary line.
+function todayMoney(v) { const a = Math.abs(v); return a >= 1e7 ? `₹${(a / 1e7).toFixed(2)} crore` : a >= 1e5 ? `₹${(a / 1e5).toFixed(1)} lakh` : `₹${Math.round(a).toLocaleString("en-IN")}`; }
 function todayGroup(tone, label, mark, items, empty) {
   const g = el("section", `tgroup ${tone}`);
-  g.append(el("h3", "", label));
+  const h = el("h3", "", label); h.append(el("em", "", String(items.length))); g.append(h);
   if (!items.length) { g.append(el("p", "fine2", empty)); return g; }
   for (const f of items) {
     const row = el("div", "titem");
-    const icon = el("span", "tmark", mark); icon.setAttribute("aria-hidden", "true");
+    const dot = el("span", "tmark"); dot.append(todayIcon(mark)); dot.setAttribute("aria-hidden", "true");
     const body = el("div", "tbody");
     body.append(el("b", "", f.title), el("p", "", f.detail), el("p", "fine2", f.how));
     const fu = todayNow?.follow?.[f.id];
     if (fu) body.append(todayBadge(fu));
     const acts = el("div", "tacts");
-    const more = el("button", "ghost", "Tell me more"); more.onclick = () => { showTranscript(f.ask, ""); ask(f.ask); };
-    acts.append(more);
+    const link = (text, fn, cls = "tlink") => { const b = el("button", cls, text); b.onclick = fn; return b; };
+    acts.append(link("Tell me more", () => { showTranscript(f.ask, ""); ask(f.ask); }));
     if (tone !== "good") {
-      const follow = el("button", "ghost", fu?.recheck_at ? "Change follow-up" : "Follow up"); follow.onclick = () => todayFollowMenu(f, body, follow);
-      const give = el("button", "ghost", "Assign"); give.onclick = () => todayAssignForm(f, body, give);
+      const follow = link(fu?.recheck_at ? "Change follow-up" : "Follow up", () => todayFollowMenu(f, body, follow));
+      const give = link("Assign", () => todayAssignForm(f, body, give));
       acts.append(follow, give);
     }
-    if (tone === "action") { const done = el("button", "ghost", "Done"); done.onclick = () => todayMark(f, "done"); acts.append(done); }
-    if (tone !== "good") { const no = el("button", "ghost", "Not useful"); no.onclick = () => todayMark(f, "not_useful"); acts.append(no); }
+    if (tone === "action") acts.append(link("Mark done", () => todayMark(f, "done")));
+    if (tone !== "good") acts.append(link("Not useful", () => todayMark(f, "not_useful"), "tlink quiet"));
     body.append(acts);
-    row.append(icon, body); g.append(row);
+    row.append(dot, body); g.append(row);
   }
   return g;
 }
@@ -76,7 +96,7 @@ const shortDate = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "num
 function todayBadge(fu) {
   const b = el("div", "tbadges");
   if (fu.due_now) b.append(el("span", "tbadge due", "Follow-up due today: have a look"));
-  else if (fu.recheck_at) b.append(el("span", "tbadge", `Following up · Vaani checks again on ${shortDate(fu.recheck_at)}`));
+  else if (fu.recheck_at) { const x = el("span", "tbadge", `Following up · Vaani checks again on ${shortDate(fu.recheck_at)}`); x.prepend(todayIcon("clock", "xs")); b.append(x); }
   if (fu.task) b.append(el("span", "tbadge task", `Assigned to ${fu.task.owner} · due ${shortDate(fu.task.due + "T12:00:00+05:30")}`));
   return b;
 }
@@ -91,7 +111,7 @@ function todayFollowMenu(f, body, anchor) {
   p.append(el("span", "fine2", "Vaani checks this again and reminds you on:"));
   const row = el("div", "tacts");
   for (const [days, label] of [[1, "Tomorrow"], [3, "In 3 days"], [7, "In a week"], [14, "In 2 weeks"]]) {
-    const b = el("button", "ghost", label);
+    const b = el("button", "soft", label);
     b.onclick = async () => {
       b.disabled = true;
       const r = await window.vaani.todayFollowUp(person.id, todayPlain(f), days);

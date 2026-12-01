@@ -1,18 +1,21 @@
 /* Vaani: voice column left, answer board right. Ink indigo with mint and saffron, like the icon. */
 :root{
-  --bg:#f1f3f6; --surface:#ffffff; --sunk:#e8ebf1; --line:#d6dbe4;
-  --ink:#141633; --muted:#5b6074; --brand:#26215c; --mint:#1d9e75; --saffron:#ef9f27;
-  --accent:#3c3489; --accent-soft:#e7e5fb;
+  --bg:#f4f5f9; --surface:#ffffff; --sunk:#f3f4f8; --soft:#f7f7fb; --line:#e6e8f0;
+  --ink:#1b1d3a; --muted:#6b6f85; --faint:#9a9db0; --brand:#26215c; --mint:#1d9e75; --saffron:#ef9f27;
+  --accent:#3c3489; --accent-soft:#efeefb;
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
-  --good:#1d7a45; --bad:#b4342b;
+  --good:#2c7a52; --bad:#b5473d; --warn:#a46a14;
+  --goodsoft:#eaf5ef; --badsoft:#fbeeec; --warnsoft:#fbf3e4;
+  --shadow:0 1px 2px rgba(20,22,60,.04),0 4px 16px rgba(20,22,60,.05);
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;
   --display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,monospace;
 }
 @media (prefers-color-scheme: dark){:root{
-  --bg:#0f1020; --surface:#191a2e; --sunk:#23253d; --line:#33354f;
-  --ink:#eceefa; --muted:#a2a6c0; --accent:#afa9ec; --accent-soft:#2c2860;
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --good:#5fcf8d; --bad:#f08279; color-scheme:dark}}
+  --bg:#101122; --surface:#181a2e; --sunk:#202238; --soft:#1d1f35; --line:#2c2e48;
+  --ink:#eceefa; --muted:#a2a6c0; --faint:#7d81a0; --accent:#b3aef0; --accent-soft:#2a2856;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --good:#6fcf98; --bad:#f08b80; --warn:#f0b75e;
+  --goodsoft:#173328; --badsoft:#3a1f1f; --warnsoft:#3a2d14; --shadow:none; color-scheme:dark}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
@@ -259,3 +262,103 @@ button.crow:hover{background:var(--accent-soft)}
 .tform{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .tform select,.tform input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
 .tform select{flex:1 1 200px}.tform input[type=text]{flex:2 1 200px}
+
+
+/* ---------- Refined look: one slim top bar, quiet labels, soft surfaces ---------- */
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic.sm{width:15px;height:15px}.ic.xs{width:13px;height:13px}
+.eyebrow{font-size:13px;letter-spacing:0;text-transform:none;font-weight:600;color:var(--muted)}
+.top{flex-wrap:nowrap;gap:10px;min-height:56px;padding:0 20px 0 88px;border-bottom:1px solid var(--line)}
+.brand{gap:9px;font-weight:650;color:var(--brand);font-size:17px;padding-right:16px;border-right:1px solid var(--line)}
+@media (prefers-color-scheme:dark){.brand{color:var(--ink)}}
+.bars{display:flex;gap:2.5px;align-items:flex-end;height:18px}.bars i{display:block;width:3.5px;border-radius:2px;background:var(--accent)}
+.bars i:nth-child(1){height:7px;opacity:.55}.bars i:nth-child(2){height:13px;opacity:.75}.bars i:nth-child(3){height:18px}.bars i:nth-child(4){height:10px;opacity:.65}
+.whobtn{display:flex;align-items:center;gap:6px;border:0;background:none;padding:6px 8px;border-radius:8px;font-size:14px;color:var(--ink);max-width:260px}
+.whobtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whobtn .ic{color:var(--faint)}.whobtn:hover{background:var(--soft)}
+.tabs{display:flex;gap:2px;align-self:stretch;margin-left:6px}
+.tabs button{border:0;background:none;font-size:14px;color:var(--muted);padding:0 12px;border-bottom:2px solid transparent;border-radius:0}
+.tabs button:hover{color:var(--ink)}.tabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+.datachip{background:none!important;color:var(--muted)!important;font-weight:500;display:flex;align-items:center;gap:7px;padding:4px 6px}
+.datachip::before{content:"";width:7px;height:7px;border-radius:50%;background:#4aa77a}
+.datachip.warn::before{background:var(--saffron)}.datachip.busy::before{background:var(--faint)}
+.pick{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--soft);color:var(--muted);-webkit-app-region:no-drag;cursor:pointer}
+.pick select{font:inherit;font-size:13px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.iconbtn{width:34px;height:34px;border-radius:8px;border:0;background:none;display:grid;place-items:center;color:var(--muted);position:relative;flex:none}
+.iconbtn:hover{background:var(--soft);color:var(--ink)}.iconbtn.on{background:var(--accent-soft);color:var(--accent)}
+.iconbtn .badge{position:absolute;top:2px;right:1px;min-width:16px;height:16px;border-radius:8px;background:#e8a23a;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.ghost{border:1px solid var(--line);background:var(--surface);border-radius:8px}
+.ghost:hover{background:var(--soft)}
+.soft{display:inline-flex;align-items:center;gap:7px;border:0;background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600}
+.soft:disabled{opacity:.5}
+/* cards: soft shadow instead of hard borders */
+.card,.voice,.notes{border:0;box-shadow:var(--shadow);border-radius:14px}
+.grid{gap:20px;padding:20px 24px}
+/* Ask Vaani panel */
+.voice{align-items:stretch;text-align:left;gap:14px;padding:22px}
+.vtop{display:flex;align-items:center;gap:16px}
+.mic{width:72px;height:72px;box-shadow:0 0 0 7px var(--accent-soft)}.mic:hover{transform:none;filter:brightness(1.1)}
+.mic svg{width:28px;height:28px}.mic::after{inset:-7px}
+.vstack{align-items:flex-start;gap:2px;width:auto;flex:1;min-width:0}
+.state{font-size:18px;font-weight:650;min-height:0}
+.hint{max-width:none;font-size:13px}
+.transcript{background:var(--soft);min-height:56px;font-size:14px}
+.typed{border:1px solid var(--line);border-radius:10px;padding:4px 4px 4px 12px;gap:6px;background:var(--surface)}
+.typed input{border:0;padding:6px 0;background:transparent}.typed input:focus{outline:none}
+.typed:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.typed button{width:34px;height:34px;padding:0;border-radius:8px;display:grid;place-items:center}
+.brief{display:flex;align-items:center;gap:9px;text-align:left;padding:10px 14px}.brief small{margin-left:auto;font-weight:400;color:var(--muted);font-size:12px}
+.try{gap:0}.try .eyebrow{margin-bottom:4px}
+.try button{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--ink);padding:9px 2px;border-bottom:1px solid var(--line);border-radius:0}
+.try button::before{content:none}.try button::after{content:"›";color:var(--faint);font-size:16px}
+.try button:hover{color:var(--accent)}
+.history button{border:0;background:var(--soft)}
+.keys{margin:auto 0 0;font-size:12px;color:var(--faint);line-height:1.6}.keys kbd{font:inherit;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--muted);background:var(--soft)}
+.steps li.on::before{color:var(--accent)}
+/* meeting mode keeps the talk bar on top */
+.meeting .voice{flex-direction:row}.meeting .vtop{flex:1}.meeting .keys,.meeting .transcript{display:none!important}
+/* answers */
+.tile{background:var(--soft)}
+.insight{border-left-color:color-mix(in srgb,var(--accent) 45%,transparent);background:var(--soft);padding:10px 14px;border-radius:0 10px 10px 0}
+.follow button{border-color:var(--line);background:var(--soft)}
+details.receipt{border-color:var(--line);background:var(--soft)}
+/* Today */
+.todayhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.todayhead h1{font-size:26px;font-weight:650;letter-spacing:-.01em}.todayhead p{margin:3px 0 0;color:var(--muted);font-size:14px}
+.summary{display:flex;flex-wrap:wrap;gap:12px 34px;padding:14px 18px;border-radius:10px;background:var(--soft)}
+.summary div{display:flex;flex-direction:column;font-size:13px;color:var(--muted)}
+.summary b{color:var(--ink);font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.35}
+.tgroup{gap:0}
+.tgroup h3{display:flex;align-items:center;gap:8px;margin:10px 0 2px;padding-bottom:8px;border-bottom:1px solid var(--line);font-size:14px;letter-spacing:0;text-transform:none;font-weight:650;color:var(--ink)!important}
+.tgroup h3 em{font-style:normal;font-size:12px;font-weight:600;padding:0 8px;border-radius:10px;background:var(--soft);color:var(--muted)}
+.tgroup > .fine2{padding:10px 0}
+.titem,.tgroup.watch .titem,.tgroup.good .titem{border:0;border-radius:0;background:none;padding:14px 2px;gap:14px;border-bottom:1px solid var(--line)}
+.tgroup .titem:last-child{border-bottom:0}
+.tgroup.action .titem{border-left:0}
+.tmark{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;line-height:1}.tmark .ic{width:15px;height:15px;stroke-width:2.2}
+.tgroup.action .tmark{background:var(--badsoft);color:var(--bad)}.tgroup.watch .tmark{background:var(--warnsoft);color:var(--warn)}.tgroup.good .tmark{background:var(--goodsoft);color:var(--good)}
+.tbody b{font-weight:600}.tbody p{color:var(--muted);font-size:14px}.tbody .fine2{color:var(--faint)}
+.tacts{gap:18px;margin-top:8px}
+.tlink{border:0;background:none;padding:0;font-size:13px;font-weight:600;color:var(--accent)}.tlink:hover{text-decoration:underline;text-underline-offset:3px}
+.tlink.quiet{color:var(--faint);font-weight:500}
+.tbadge{display:inline-flex;align-items:center;gap:6px;border-radius:6px;font-weight:500}
+.tbadge.due{background:var(--warnsoft);color:var(--warn)}.tbadge.task{background:var(--goodsoft);color:var(--good)}
+.tpanel{border:0;background:var(--soft)}
+.tpanel .tacts{gap:8px}
+/* panels and tables */
+.panel{border-radius:14px}
+.crow.head{text-transform:none;letter-spacing:0;font-size:12px}
+.caselist{border-color:var(--line)}
+.actions{gap:4px}.actions .ghost{border:0;background:none;color:var(--accent);font-weight:600;padding:5px 8px;border-radius:6px}.actions .ghost:hover{background:var(--accent-soft)}
+.wallhead .ghost{border:0;background:var(--accent-soft);color:var(--accent);font-weight:600}
+
+/* Vaani logo: the sound-wave mark and the navy wordmark */
+:root{--wordmark:#0d2a5c}
+@media (prefers-color-scheme:dark){:root{--wordmark:#e6e9fb}}
+.wordmark{font-family:var(--display);font-weight:700;color:var(--wordmark);letter-spacing:-.02em;line-height:1}
+.brand .vmark{width:25px;height:22px}.brand .wordmark{font-size:18px}
+.biglogo{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:18px}
+.biglogo .lockup{display:flex;align-items:center;gap:16px}.biglogo .vmark{width:72px;height:64px}
+.biglogo .wordmark{font-size:64px;letter-spacing:-.02em}
+.tagline{font-family:var(--display);font-weight:600;font-size:22px;color:var(--wordmark)}.tagline b{color:#ff6a13;font-weight:600}
+.biglogo .arc{width:300px;height:12px;margin-top:-2px}
+.who button{border:0;box-shadow:var(--shadow)}.who button:hover{box-shadow:0 0 0 2px var(--accent-soft),var(--shadow)}

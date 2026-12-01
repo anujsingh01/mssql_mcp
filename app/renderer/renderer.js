@@ -9,7 +9,7 @@ const store = {
 
 const LABELS = { target_progress: "target progress", budget_vs_actual: "budget", sales_summary: "sales summary", why_did_it_move: "what moved", branch_rank: "branch ranking", top_list: "top list", lost_customers: "customers who went quiet", customer_history: "customer history", daily_sales: "daily sales", watchdog: "watchdog checks",
   stock_summary: "stock on hand", stock_cover: "stock cover", internal_transfers: "transfers", service_scorecard: "service scorecard" };
-const SAY_IT = { "en-IN": "Tap the microphone and just talk", "hi-IN": "माइक दबाइए और बोलिए" };
+const SAY_IT = { "en-IN": "Ask Vaani", "hi-IN": "वाणी से पूछिए" };
 
 let person = null, busy = false, listening = false, buffer = "", chart = null;
 let speakOn = store.get("speakOn", true), lang = store.get("lang", "en-IN"), meeting = false, current = null;
@@ -35,7 +35,7 @@ async function signIn(p) {
   window.vaani.prepareVoice(lang, gender); // record the instant replies in this voice
   $("signin").hidden = true; $("main").hidden = false;
   $("personchip").textContent = `${p.label} · ${p.scope}`;
-  const t = $("try"); t.replaceChildren(el("span", "eyebrow", "Try saying"));
+  const t = $("try"); t.replaceChildren(el("span", "eyebrow", "Try asking"));
   for (const q of SUGGEST[p.id] || []) { const b = el("button", "", q); b.onclick = () => { showTranscript(q, ""); ask(q); }; t.append(b); }
   $("historybox").replaceChildren(el("span", "eyebrow", "Earlier today")); $("historybox").hidden = true;
   await showHome();
@@ -48,7 +48,11 @@ $("briefbtn").onclick = playBrief;
 $("switchbtn").onclick = () => { stopSpeaking(); if (busy) window.vaani.cancel(); $("main").hidden = true; $("signin").hidden = false; };
 $("homebtn").onclick = () => showHome();
 $("speakbtn").onclick = () => { speakOn = !speakOn; store.set("speakOn", speakOn); paintSpeak(); if (!speakOn) stopSpeaking(); };
-function paintSpeak() { $("speakbtn").setAttribute("aria-pressed", String(speakOn)); $("speakbtn").textContent = `Speak: ${speakOn ? "on" : "off"}`; }
+function paintSpeak() {
+  const b = $("speakbtn"); b.setAttribute("aria-pressed", String(speakOn)); b.classList.toggle("on", speakOn);
+  b.title = speakOn ? "Vaani speaks its answers (click to stay quiet)" : "Vaani stays quiet (click to hear answers)";
+  b.querySelector("use")?.setAttribute("href", speakOn ? "#i-spk" : "#i-mute");
+}
 paintSpeak();
 $("autobrief").checked = store.get("autoToday", false); // off unless the person asks for it: Vaani speaks when asked
 $("autobrief").onchange = () => store.set("autoToday", $("autobrief").checked);
@@ -183,7 +187,7 @@ $("meetbtn").onclick = () => {
   meeting = !meeting;
   document.body.classList.toggle("meeting", meeting);
   $("meetbtn").setAttribute("aria-pressed", String(meeting));
-  $("meetbtn").textContent = meeting ? "Meeting: on" : "Meeting";
+  $("meetbtn").classList.toggle("on", meeting); $("meetbtn").title = meeting ? "Meeting mode is on (click to leave)" : "Meeting mode";
   $("notes").hidden = !meeting;
   if (chart) chart.resize();
 };
@@ -399,10 +403,6 @@ async function showHome() {
   current = null;
   const board = $("board"); board.replaceChildren();
   if (chart) { chart.destroy(); chart = null; }
-  const hello = el("div", "card");
-  hello.append(el("span", "eyebrow", "Your home"), el("div", "headline", `Hello, ${person.label}.`),
-    el("p", "say", "Here is what needs you today. Ask about anything by voice, or pin any answer to keep it here."));
-  board.append(hello);
   // Today (today.js): what needs action, what to watch and what is going well, worked out before anyone asks.
   const today = el("div"); today.id = "todayslot"; board.append(today); todayPaint();
   // Questions from Voice to Tick's agents (needs.js); stays empty when Vaani is not signed in to Voice to Tick.

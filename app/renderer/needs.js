@@ -15,7 +15,7 @@ async function needsRefresh() {
 }
 function needsPaint() {
   const n = needsNow.connected ? needsNow.items.length : 0;
-  $("needsbtn").hidden = !n; $("needsbtn").textContent = `Needs you · ${n}`;
+  $("needsbtn").hidden = !n; $("needsbtn").title = `Needs you · ${n}`; $("needscount").textContent = String(n);
   $("needsnote").hidden = needsNow.available !== false;
   const slot = $("needsslot"); if (slot) slot.replaceChildren(...needsCard());
 }

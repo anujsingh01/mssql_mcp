@@ -220,7 +220,7 @@ S.ids.needsslot = S.ctx.el("div"); // the home screen is showing
 await S.ctx.needsRefresh();
 const card = S.ids.needsslot.children[0];
 check("Screen: a Needs you card with the four questions shows on the home screen", !!card && card.children.filter((c) => /^need/.test(c.className)).length === 4);
-check("Screen: the header button shows how many", S.ids.needsbtn.hidden === false && S.ids.needsbtn.textContent === "Needs you · 4");
+check("Screen: the header button shows how many", S.ids.needsbtn.hidden === false && S.ids.needsbtn.title === "Needs you · 4" && S.ids.needscount.textContent === "4");
 const rows = card.children.filter((c) => /^need/.test(c.className));
 const btnLabels = (row) => row.children.find((c) => c.className === "needbtns").children.map((b) => b.textContent);
 check("Screen: one button per answer, the mailbox one with Connect my mailbox first", btnLabels(rows[0]).join("|") === "Connect my mailbox|Okay" && btnLabels(rows[1]).join("|") === "Accept Mon 7 Dec|Keep Fri 4 Dec"
@@ -230,7 +230,7 @@ function ui_has(n, s) { return S.text(n).includes(s); }
 await rows[1].children.find((c) => c.className === "needbtns").children[0].onclick(); // tap "Accept Mon 7 Dec"
 const card2 = S.ids.needsslot.children[0];
 check("Screen: tapping an answer shows Voice to Tick's sentence, speaks it and refreshes", card2.children.some((c) => c.className === "said" && c.textContent === "Paint the shop front is now due Mon 7 Dec.")
-  && S.spoken.includes("Paint the shop front is now due Mon 7 Dec.") && S.ids.needsbtn.textContent === "Needs you · 3");
+  && S.spoken.includes("Paint the shop front is now due Mon 7 Dec.") && S.ids.needsbtn.title === "Needs you · 3");
 check("Screen: no HTML is ever built from Voice to Tick's text", !/innerHTML|insertAdjacentHTML|outerHTML/.test(fs.readFileSync(path.join(ROOT, "app/renderer/needs.js"), "utf8")));
 
 // By voice, one by one.
