@@ -4,6 +4,9 @@
 // "<lang> --auto <pause> <nospeech>": hands-free. A pause of <pause> seconds after speech ends the turn, longer
 // when the sentence plainly is not finished ("tell me more about…"); <nospeech> seconds with no words at all
 // ends it with an empty "final".
+// "--words <file>": names the company uses (one per line), so the recogniser expects them.
+// "--record <file.wav>": also keeps what was heard as 16 kHz mono audio, so a second, stronger recogniser
+// (Whisper, on this Mac) can hear it again; the "final" line then carries "audio".
 import Foundation
 import AVFoundation
 import Speech
@@ -57,6 +60,15 @@ let args = CommandLine.arguments
 let auto = args.count > 2 && args[2] == "--auto"
 let pauseSec = auto && args.count > 3 ? Double(args[3]) ?? 1.3 : 1.3
 let noSpeechSec = auto && args.count > 4 ? Double(args[4]) ?? 8 : 8
+func flag(_ name: String) -> String? { if let i = args.firstIndex(of: name), i + 1 < args.count { return args[i + 1] } ; return nil }
+let recordPath = flag("--record")
+if let w = flag("--words"), let txt = try? String(contentsOfFile: w, encoding: .utf8) {
+  request.contextualStrings = Array(txt.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(100))
+}
+let recFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+var recFile: AVAudioFile?
+var recConverter: AVAudioConverter?
+var recFrames: AVAudioFramePosition = 0
 var lastChange = Date()
 var startedAt = Date()
 
@@ -75,14 +87,35 @@ func pauseFor(_ text: String) -> Double {
 func finish() {
   if finished { return }
   finished = true
-  emit(["type": "final", "text": lastText])
+  if !stopping { engine.stop(); engine.inputNode.removeTap(onBus: 0) }
+  recFile = nil // closes the file so it is complete before anyone reads it
+  var out = ["type": "final", "text": lastText]
+  if let p = recordPath, recFrames > 4800, !lastText.isEmpty { out["audio"] = p } // at least 0.3 seconds
+  emit(out)
   exit(0)
 }
 
 func start() {
   let input = engine.inputNode
   let format = input.outputFormat(forBus: 0)
-  input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in request.append(buf) }
+  if let p = recordPath {
+    let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+      AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+    recFile = try? AVAudioFile(forWriting: URL(fileURLWithPath: p), settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
+    recConverter = AVAudioConverter(from: format, to: recFormat)
+  }
+  input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in
+    request.append(buf)
+    guard let c = recConverter, let f = recFile else { return }
+    let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / format.sampleRate) + 64
+    guard let out = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: cap) else { return }
+    var fed = false, err: NSError?
+    c.convert(to: out, error: &err) { _, status in
+      if fed { status.pointee = .noDataNow; return nil }
+      fed = true; status.pointee = .haveData; return buf
+    }
+    if out.frameLength > 0 { try? f.write(from: out); recFrames += AVAudioFramePosition(out.frameLength) }
+  }
   engine.prepare()
   do { try engine.start() } catch { fail("The microphone could not start: \(error.localizedDescription)") }
   task = recognizer.recognitionTask(with: request) { result, error in

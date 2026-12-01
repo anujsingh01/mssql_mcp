@@ -329,10 +329,21 @@ async function smallTalk(text, st) {
 }
 
 // ---------- asking ----------
-let spokeEarly = false, speech = Promise.resolve();
+let spokeEarly = false, saidSoFar = "", spokenWords = 0, cutShort = false, speech = Promise.resolve();
+const MORE_ON_SCREEN = { "en-IN": "The rest is on your screen.", "hi-IN": "बाकी जानकारी स्क्रीन पर है।" };
+// Says the next part of an answer, keeping the whole spoken answer to about fifty words (VoiceLogic.spoken).
+function sayPart(text, append) {
+  if (cutShort) return speech;
+  const s = VoiceLogic.spoken(text, spokenWords);
+  spokenWords = s.words; cutShort = s.cut;
+  const say = [s.text, s.cut ? MORE_ON_SCREEN[lang] || MORE_ON_SCREEN["en-IN"] : ""].filter(Boolean).join(" ");
+  return say ? speak(say, append) : speech;
+}
 window.vaani.onProgress((p) => {
-  if (p.stage === "say") { // the spoken sentence is ready before the chart: start talking now
-    if (speakOn && busy && !spokeEarly) { spokeEarly = true; step("speak", "Speaking…"); speech = speak(String(p.text)); }
+  if (p.stage === "say") { // the spoken part is arriving before the chart: start talking now, a sentence at a time
+    if (!speakOn || !busy) return;
+    if (p.part === "rest") { if (spokeEarly && saidSoFar) { saidSoFar += " " + p.text; speech = sayPart(String(p.text), true); } return; }
+    if (!spokeEarly) { spokeEarly = true; saidSoFar = String(p.text); step("speak", "Speaking…"); speech = sayPart(saidSoFar); }
     return;
   }
   if (p.stage === "fetch") step("fetch", `Fetching ${LABELS[p.tool] || "numbers"}…`);
@@ -345,7 +356,7 @@ function memoryOf(spec) {
 }
 async function ask(question, shownAs, opts = {}) {
   question = question.trim(); if (!question || busy) return null;
-  busy = true; spokeEarly = !!opts.quiet; speech = Promise.resolve();
+  busy = true; spokeEarly = !!opts.quiet; saidSoFar = ""; spokenWords = 0; cutShort = false; speech = Promise.resolve();
   setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
   // Say something at once ("Good morning, let me pull your brief…") instead of a silent wait.
   // A question that opens with a greeting gets the greeting back first ("Very good morning! Let me check that.").
@@ -361,7 +372,9 @@ async function ask(question, shownAs, opts = {}) {
   turns.push({ role: "user", content: question }, { role: "assistant", content: memoryOf(res.spec) });
   while (turns.length > 8) turns.shift();
   render(entry); addHistory(entry); if (meeting) addNote(entry);
-  if (speakOn && res.spec.say && !spokeEarly) { step("speak", "Speaking…"); speech = speak(String(res.spec.say)); }
+  if (speakOn && res.spec.say && !spokeEarly) { step("speak", "Speaking…"); speech = sayPart(String(res.spec.say)); }
+  // Only the first sentence went out early: say the rest now.
+  else if (speakOn && saidSoFar && String(res.spec.say || "").startsWith(saidSoFar) && res.spec.say.length > saidSoFar.length + 2) speech = sayPart(res.spec.say.slice(saidSoFar.length).trim(), true);
   await speech;
   finishSteps(); setState(SAY_IT[lang] || SAY_IT["en-IN"]);
   // Something said while Vaani was still working: answer it now.
@@ -395,7 +408,7 @@ window.addEventListener("focus", loadVoices); // picks up voices downloaded whil
 $("voicesel").onchange = () => { gender = $("voicesel").value; store.set("gender", gender); paintVoice(); window.vaani.prepareVoice(lang, gender); speak(lang === "hi-IN" ? "नमस्ते, मैं वाणी हूँ। आज के आंकड़े सुनने के लिए तैयार हूँ।" : "Hello, I am Vaani. Ask me anything about today's numbers."); };
 $("voicehint").onclick = () => { window.vaani.voiceSettings(); toast("In System Settings, open System voice, then Manage Voices. Under English (India) and Hindi, download the voices marked Premium or Enhanced."); };
 function pickVoice() { paintVoice(); }
-async function speak(text) { const v = bestVoice(); voiceQueued++; try { await window.vaani.speak(text, gender, lang, v?.id); } finally { voiceQueued = Math.max(0, voiceQueued - 1); } }
+async function speak(text, append) { const v = bestVoice(); voiceQueued++; try { await window.vaani.speak(text, gender, lang, v?.id, append); } finally { voiceQueued = Math.max(0, voiceQueued - 1); } }
 function stopSpeaking() { window.vaani.speakStop(); }
 
 // ---------- home wall: pinned answers ----------

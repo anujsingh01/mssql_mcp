@@ -49,7 +49,19 @@
     if (fresh.length < 3 && fresh.length < counted.length * 0.25) return "";
     return fresh.length ? rest.join(" ") : "";
   }
-  const api = { words, same, novelWords, isCuttingIn, stripEcho };
+  // Spoken answers stay short, like a person talking: about fifty words in all. Whole sentences only; whatever
+  // does not fit stays on the screen. "already" is how many words of this answer were spoken before.
+  const SPOKEN_WORDS = 50;
+  function spoken(text, already = 0) {
+    const out = []; let n = already;
+    for (const p of String(text || "").split(/(?<=[.!?।])\s+/).filter(Boolean)) {
+      const w = p.trim().split(/\s+/).length;
+      if ((out.length || already) && n + w > SPOKEN_WORDS) return { text: out.join(" "), cut: true, words: n };
+      out.push(p.trim()); n += w;
+    }
+    return { text: out.join(" "), cut: false, words: n };
+  }
+  const api = { words, same, novelWords, isCuttingIn, stripEcho, spoken, SPOKEN_WORDS };
   root.VoiceLogic = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

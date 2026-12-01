@@ -76,5 +76,16 @@ check("With the microphone closed while Vaani talks, repeating Vaani's words is 
 const rend = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
 check("The screen answers small talk itself, before asking the brain", /SmallTalk\.reply\(text/.test(rend) && /if \(st\) smallTalk\(text, st\); else ask\(/.test(rend));
 
+
+// Spoken answers stay short
+{
+  const long = "Moonstone Ventures has gone quiet and their last order was 17 August. Orders had already been shrinking since April, from about 5 crore down to 1 crore. They bought cooktops, kettles and air fryers across Bangalore, Calcutta, Mumbai and Pune. A steady decline and then a hard stop usually means a credit hold or a dispute, so call them this week.";
+  const s = V.spoken(long);
+  check("A long spoken answer is cut at whole sentences, about fifty words", s.cut && s.words <= V.SPOKEN_WORDS && /\.$/.test(s.text) && s.text.startsWith("Moonstone"), `${s.words} words`);
+  check("A short spoken answer is said in full", !V.spoken("Sales are up 9% this year. Online is leading.").cut);
+  const first = V.spoken("Moonstone Ventures has gone quiet and their last order was 17 August.");
+  check("The rest of an answer counts the words already spoken", V.spoken(long.slice(first.text.length), first.words).words <= V.SPOKEN_WORDS);
+  check("A first sentence longer than the limit is still spoken (never silence)", V.spoken("word ".repeat(70).trim() + ".").text.length > 0);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

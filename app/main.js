@@ -74,6 +74,65 @@ ipcMain.handle("languages", () => new Promise((resolve) => {
   });
 }));
 
+// ---------- hearing, second pass: Whisper on this Mac ----------
+// Apple's recogniser shows the words live and notices the pause that ends a sentence; then Whisper (kept loaded
+// in the background, on this Mac) hears the same recording again, with the company's own names as a hint, and
+// its words are the ones Vaani acts on. If Whisper is missing, slow or unsure, Apple's words are used.
+const WHISPER = { bin: CFG.whisperServer, model: CFG.whisperModel, port: 8178, wait: 2500 };
+let whisperProc = null, whisperReady = null;
+const whisperUp = () => fetch(`http://127.0.0.1:${WHISPER.port}/`, { signal: AbortSignal.timeout(800) }).then((r) => r.status < 500).catch(() => false);
+function startWhisper() {
+  if (whisperReady) return whisperReady;
+  if (!WHISPER.bin || !WHISPER.model || !fs.existsSync(WHISPER.bin) || !fs.existsSync(WHISPER.model)) return (whisperReady = Promise.resolve(false));
+  whisperReady = (async () => {
+    if (await whisperUp()) return true; // already running (e.g. left from an earlier start)
+    // --audio-ctx 1000: Whisper looks at about 20 seconds of sound instead of 30, which halves its time for a
+    // short question. Anything longer is cut off, and then Apple's words are used (see whisperHear).
+    whisperProc = spawn(WHISPER.bin, ["-m", WHISPER.model, "--host", "127.0.0.1", "--port", String(WHISPER.port), "-t", "6", "--audio-ctx", "1000"], { stdio: "ignore" });
+    whisperProc.on("exit", (code) => { log("whisper exit", code); whisperProc = null; whisperReady = null; });
+    for (let i = 0; i < 60; i++) { if (await whisperUp()) { log("whisper ready"); return true; } await new Promise((r) => setTimeout(r, 500)); }
+    return false;
+  })();
+  return whisperReady;
+}
+app.on("before-quit", () => { try { whisperProc?.kill("SIGTERM"); } catch {} });
+// The company's names (channels, product groups, biggest customers, places) from the morning copy.
+const WORDS = path.join(CO_DIR, "words.txt");
+let vocabPrompt = "";
+function refreshVocab() {
+  const p = spawn(CFG.node, [path.join(path.dirname(CFG.server), "../scripts/vocab.js")], { env: { ...process.env, VAANI_COMPANY: PACK.id, PATH: `${path.dirname(CFG.node)}:/usr/bin:/bin` } });
+  let out = ""; p.stdout.on("data", (d) => { out += d; });
+  p.on("error", () => {});
+  p.on("close", () => {
+    const names = out.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!names.length) return;
+    fs.mkdirSync(CO_DIR, { recursive: true }); fs.writeFileSync(WORDS, names.join("\n") + "\n");
+    vocabPrompt = `Vaani. ${names.slice(0, 40).join(", ")}.`;
+    log("vocab", { names: names.length });
+  });
+}
+try { const n = fs.readFileSync(WORDS, "utf8").split("\n").filter(Boolean); vocabPrompt = `Vaani. ${n.slice(0, 40).join(", ")}.`; } catch {}
+if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST) app.whenReady().then(() => { startWhisper(); refreshVocab(); });
+/** Whisper's words for a finished recording, or null (missing, slow, empty or looking made up). */
+async function whisperHear(file, lang, apple) {
+  if (!apple.trim() || !(await startWhisper())) return null;
+  try {
+    const form = new FormData();
+    form.append("file", new Blob([fs.readFileSync(file)], { type: "audio/wav" }), "said.wav");
+    form.append("response_format", "text"); form.append("language", lang.startsWith("hi") ? "hi" : "en");
+    form.append("temperature", "0"); form.append("beam_size", "1");
+    if (vocabPrompt) form.append("prompt", vocabPrompt);
+    const r = await fetch(`http://127.0.0.1:${WHISPER.port}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(WHISPER.wait) });
+    if (!r.ok) return null;
+    const t = (await r.text()).replace(/\s+/g, " ").trim();
+    // Whisper sometimes invents words on near-silence ("Thank you.", "[BLANK_AUDIO]"): keep Apple's words then.
+    if (!t || /^[[(].*[\])]$/.test(t) || /thanks? (you )?for watching|subscribe|subtitles? by/i.test(t)) return null;
+    const aw = apple.trim().split(/\s+/).length, ww = t.split(" ").length;
+    if (ww > aw * 3 + 6 || (aw >= 8 && ww < aw * 0.6)) return null; // made up, or a long question cut short
+    return t;
+  } catch { return null; }
+}
+
 let listener = null;
 ipcMain.handle("listen:start", (e, lang, auto) => {
   if (listener) return true;
@@ -82,14 +141,27 @@ ipcMain.handle("listen:start", (e, lang, auto) => {
   log("voice start", lang);
   // Hands-free: a 1.8-second pause ends the sentence (3.3 seconds when it plainly is not finished, such as
   // "tell me more about…"); 8 seconds of silence ends listening.
-  listener = spawn(HELPER, auto ? [lang, "--auto", "1.8", "8"] : [lang], { stdio: ["pipe", "pipe", "pipe"] });
-  readline.createInterface({ input: listener.stdout }).on("line", (l) => { try { send(JSON.parse(l)); } catch {} });
+  const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
+  const extra = [...(fs.existsSync(WORDS) ? ["--words", WORDS] : []), ...(WHISPER.model ? ["--record", wav] : [])];
+  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.8", "8"] : [lang]), ...extra], { stdio: ["pipe", "pipe", "pipe"] });
+  let finalDone = Promise.resolve();
+  readline.createInterface({ input: listener.stdout }).on("line", (l) => {
+    let m; try { m = JSON.parse(l); } catch { return; }
+    if (m.type !== "final" || !m.audio) return send(m);
+    finalDone = (async () => {
+      const t0 = Date.now(), w = await whisperHear(m.audio, lang, m.text || "");
+      log("whisper", { ms: Date.now() - t0, apple: m.text, whisper: w });
+      fs.rm(m.audio, () => {});
+      const { audio: _a, ...rest } = m;
+      send(w ? { ...rest, text: w, apple: m.text } : rest);
+    })();
+  });
   listener.on("error", (err) => send({ type: "error", message: `The voice helper did not start: ${err.message}` }));
   listener.stderr.on("data", (d) => log("voice stderr", String(d)));
   listener.on("exit", (code, signal) => {
     log("voice exit", { code, signal });
     if (signal) send({ type: "error", message: "Voice stopped unexpectedly. macOS may need permission for Vaani in System Settings, Privacy and Security." });
-    send({ type: "ended" }); listener = null;
+    finalDone.then(() => send({ type: "ended" })); listener = null; // the last words (after Whisper) come first
   });
   return true;
 });
@@ -143,11 +215,13 @@ function microsoftTTS(text, voice, file) {
   });
 }
 let lastElError = null;
-async function elevenTTS(text, v, file, key = elKey()) {
+async function elevenTTS(text, v, file, key = elKey(), around = {}) {
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.id)}?output_format=mp3_44100_128`, {
       method: "POST", headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
-      body: JSON.stringify({ text, model_id: v.model, voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true } }),
+      // previous_text / next_text keep the tone flowing when an answer is spoken in pieces.
+      body: JSON.stringify({ text, model_id: v.model, voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true },
+        ...(around.previous ? { previous_text: around.previous } : {}), ...(around.next ? { next_text: around.next } : {}) }),
       signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) { const body = await r.text(); log("elevenlabs failed", r.status, body.slice(0, 300)); lastElError = /ivc_not_permitted|cloned voices/i.test(body) ? "This voice is an instant clone, which your ElevenLabs plan does not allow. Pick another voice." : /quota|credits/i.test(body) ? "Your ElevenLabs credits have run out." : `ElevenLabs refused (${r.status}).`; return false; }
@@ -157,22 +231,47 @@ async function elevenTTS(text, v, file, key = elKey()) {
 }
 const synth = (text, v, file) => (v.engine === "elevenlabs" ? elevenTTS(text, v, file) : microsoftTTS(text, v.id, file));
 const announce = (e, state, text) => { try { if (!e.sender.isDestroyed()) e.sender.send("speak:state", { state, text }); } catch {} };
-ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId }) => {
+// An answer is spoken a piece at a time: the first sentence is made and starts playing while the rest are still
+// being made, so Vaani starts talking a second or two sooner. "append" adds to what is already being said (the
+// rest of an answer that arrived after its first sentence); otherwise a new reply cuts off the old one.
+function pieces(text) {
+  const parts = text.split(/(?<=[.!?।])\s+/).map((x) => x.trim()).filter(Boolean), out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    if (last && (out.length === 1 ? last.length < 30 : (last + " " + p).length < 240)) out[out.length - 1] = last + " " + p; else out.push(p);
+  }
+  return out.length ? out : [text];
+}
+let chain = Promise.resolve(), queued = 0, voicing = null; // voicing: who was told "start" and not yet "end"
+// Stops whatever is queued; the screen is told the speech ended, so it never waits for an "end" that won't come.
+function resetVoice() { speakSeq++; chain = Promise.resolve(); queued = 0; if (speaking) speaking.kill("SIGTERM"); if (voicing) { announce(voicing, "end", ""); voicing = null; } }
+async function makePiece(text, v, file, around, lang, gender) {
+  let ok = v.engine === "elevenlabs" ? await elevenTTS(text, v, file, elKey(), around) : await microsoftTTS(text, v.id, file);
+  if (!ok && v.engine === "elevenlabs") ok = await microsoftTTS(text, (NEURAL[lang] || NEURAL["en-IN"])[gender === "male" ? "male" : "female"], file);
+  return ok;
+}
+ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId, append }) => {
   if (process.env.VAANI_UITEST) return true; // screen tests stay silent
-  if (speaking) speaking.kill("SIGTERM");
-  const seq = ++speakSeq;
   text = String(text || "").slice(0, 2000);
   if (!text.trim()) return true;
-  const v = voiceFor(lang, gender);
-  const file = path.join(app.getPath("temp"), `vaani-say-${process.pid}-${seq}.mp3`);
-  let ok = await synth(text, v, file);
-  if (!ok && v.engine === "elevenlabs") ok = await microsoftTTS(text, (NEURAL[lang] || NEURAL["en-IN"])[gender === "male" ? "male" : "female"], file);
-  if (seq !== speakSeq) return true; // a newer answer started meanwhile
-  announce(_e, "start", text);
-  if (ok) { log("spoke", { engine: v.engine, voice: v.id }); await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); announce(_e, "end", text); return true; }
-  log("spoke", { engine: "mac", voice: fallbackId });
-  await play(SPEAKER, [String(fallbackId || ""), "1"], text);
-  announce(_e, "end", text);
+  if (!append) resetVoice();
+  const seq = speakSeq, v = voiceFor(lang, gender), list = pieces(text);
+  let made = Promise.resolve(true), mine = chain;
+  queued += list.length;
+  list.forEach((piece, i) => {
+    const file = path.join(app.getPath("temp"), `vaani-say-${process.pid}-${seq}-${Date.now()}-${i}.mp3`);
+    // Made one after another (ahead of playback), played in order.
+    const ready = made = made.then(() => (seq === speakSeq ? makePiece(piece, v, file, { previous: list[i - 1], next: list[i + 1] }, lang, gender) : false));
+    mine = chain = chain.then(async () => {
+      const ok = await ready;
+      if (seq !== speakSeq) return;
+      if (!voicing) { voicing = _e; announce(_e, "start", text); }
+      if (ok) { if (i === 0) log("spoke", { engine: v.engine, voice: v.id, pieces: list.length }); await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
+      else { if (i === 0) log("spoke", { engine: "mac", voice: fallbackId }); await play(SPEAKER, [String(fallbackId || ""), "1"], piece); }
+      if (seq === speakSeq && --queued === 0) { voicing = null; announce(_e, "end", text); }
+    });
+  });
+  await mine;
   return true;
 });
 
@@ -386,8 +485,8 @@ ipcMain.handle("filler", async (e, { kind, lang, gender }) => {
   const list = PHRASES[lang]?.[kind]?.(gender) || PHRASES["en-IN"][kind](gender);
   const text = list[Math.floor(Math.random() * list.length)];
   const file = clipFile(voiceFor(lang, gender), text);
-  if (speaking) speaking.kill("SIGTERM");
-  const seq = ++speakSeq;
+  resetVoice();
+  const seq = speakSeq;
   announce(e, "start", text);
   if (fs.existsSync(file)) { await play("/usr/bin/afplay", [file]); announce(e, "end", text); return true; }
   prepareClips(lang, gender); // not recorded yet: say it with the Mac voice now, record it for next time
@@ -396,7 +495,7 @@ ipcMain.handle("filler", async (e, { kind, lang, gender }) => {
   return true;
 });
 
-ipcMain.handle("speak:stop", () => { speakSeq++; if (speaking) speaking.kill("SIGTERM"); speaking = null; return true; });
+ipcMain.handle("speak:stop", () => { resetVoice(); speaking = null; return true; });
 ipcMain.handle("voices:settings", () => shell.openExternal("x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent"));
 
 // ---------- the morning copy: a fast local copy of sales, refreshed when older than 12 hours ----------
@@ -420,6 +519,7 @@ function startSync(sender) {
   syncing.on("close", async (code) => {
     syncing = null; log("copy refresh end", { code, err: err.slice(-300) });
     if (code === 0) setTimeout(warmToday, 1000);
+    if (code === 0) refreshVocab();
     send({ state: code === 0 ? "ready" : "failed", ...(await localInfo()), error: code === 0 ? null : (/ESOCKET|ETIMEOUT|connect/i.test(err) ? "The database could not be reached. Is the VPN on?" : "The refresh failed.") });
   });
 }
@@ -677,10 +777,22 @@ class Brain {
       if (ev.type === "content_block_start" && ev.content_block?.type === "text") cur.buf = "";
       if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
         cur.buf += ev.delta.text;
-        // Speak as soon as the "say" sentence is complete, while the rest of the answer is still being written.
+        // Speak while the answer is still being written: its first sentence as soon as that is complete, then the
+        // rest of the spoken part when it is complete (the chart and table come after).
         if (!cur.said && !cur.warmup) {
           const mm = cur.buf.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-          if (mm) { cur.said = true; try { progress({ stage: "say", text: JSON.parse(`"${mm[1]}"`), ms: Date.now() - cur.t0 }); } catch {} }
+          const str = (raw) => { try { return JSON.parse(`"${raw.replace(/\\$/, "")}"`); } catch { return null; } };
+          if (mm) {
+            cur.said = true;
+            const all = str(mm[1]) || "";
+            if (!cur.first) progress({ stage: "say", text: all, ms: Date.now() - cur.t0 });
+            else if (all.length > cur.first.length) progress({ stage: "say", part: "rest", text: all.slice(cur.first.length).trim(), ms: Date.now() - cur.t0 });
+          } else if (!cur.first) {
+            const open = cur.buf.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)$/);
+            const so = open && str(open[1]);
+            const end = so ? so.search(/[.!?।](?=\s)/) : -1;
+            if (end >= 25) { cur.first = so.slice(0, end + 1); progress({ stage: "say", part: "first", text: cur.first, ms: Date.now() - cur.t0 }); }
+          }
         }
       }
       return;
