@@ -134,6 +134,24 @@ async function whisperHear(file, lang, apple) {
 }
 
 let listener = null;
+// What the helper prints, passed to the screen; a finished turn with a recording is heard again by Whisper first.
+function hearing(send, lang) {
+  let finalDone = Promise.resolve();
+  return {
+    line(m) {
+      if (m.type !== "final" || !m.audio) return send(m);
+      finalDone = (async () => {
+        const t0 = Date.now(), w = await whisperHear(m.audio, lang, m.text || "");
+        log("whisper", { ms: Date.now() - t0, apple: m.text, whisper: w });
+        fs.rm(m.audio, () => {});
+        const { audio: _a, ...rest } = m;
+        send(w ? { ...rest, text: w, apple: m.text } : rest);
+      })();
+    },
+    done: () => finalDone, // the last words (after Whisper) come before "ended"
+  };
+}
+const helperExtra = (wav) => [...(fs.existsSync(WORDS) ? ["--words", WORDS] : []), ...(WHISPER.model ? ["--record", wav] : [])];
 ipcMain.handle("listen:start", (e, lang, auto) => {
   if (listener) return true;
   if (!LANG_NAMES[lang]) lang = "en-IN";
@@ -142,29 +160,73 @@ ipcMain.handle("listen:start", (e, lang, auto) => {
   // Hands-free: a 1.8-second pause ends the sentence (3.3 seconds when it plainly is not finished, such as
   // "tell me more about…"); 8 seconds of silence ends listening.
   const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
-  const extra = [...(fs.existsSync(WORDS) ? ["--words", WORDS] : []), ...(WHISPER.model ? ["--record", wav] : [])];
-  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.8", "8"] : [lang]), ...extra], { stdio: ["pipe", "pipe", "pipe"] });
-  let finalDone = Promise.resolve();
-  readline.createInterface({ input: listener.stdout }).on("line", (l) => {
-    let m; try { m = JSON.parse(l); } catch { return; }
-    if (m.type !== "final" || !m.audio) return send(m);
-    finalDone = (async () => {
-      const t0 = Date.now(), w = await whisperHear(m.audio, lang, m.text || "");
-      log("whisper", { ms: Date.now() - t0, apple: m.text, whisper: w });
-      fs.rm(m.audio, () => {});
-      const { audio: _a, ...rest } = m;
-      send(w ? { ...rest, text: w, apple: m.text } : rest);
-    })();
-  });
+  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.8", "8"] : [lang]), ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
+  const hear = hearing(send, lang);
+  readline.createInterface({ input: listener.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } hear.line(m); });
   listener.on("error", (err) => send({ type: "error", message: `The voice helper did not start: ${err.message}` }));
   listener.stderr.on("data", (d) => log("voice stderr", String(d)));
   listener.on("exit", (code, signal) => {
     log("voice exit", { code, signal });
     if (signal) send({ type: "error", message: "Voice stopped unexpectedly. macOS may need permission for Vaani in System Settings, Privacy and Security." });
-    finalDone.then(() => send({ type: "ended" })); listener = null; // the last words (after Whisper) come first
+    hear.done().then(() => send({ type: "ended" })); listener = null;
   });
   return true;
 });
+
+// ---------- cutting in by talking: Vaani talks and listens at once ----------
+// Vaani's voice is played by the speech helper itself, through an audio engine with Apple's echo cancellation, so
+// the microphone can stay open while Vaani talks without hearing it through the speakers. Words that are plainly
+// the person's (not an echo of what Vaani is saying, voice-logic.js) stop Vaani at once, and the same helper
+// carries on listening to the rest of the person's sentence, which then goes to Whisper like any other turn.
+const VoiceLogic = require(path.join(__dirname, "renderer", "voice-logic.js"));
+let duplex = null;
+function startDuplex(e, lang) {
+  if (duplex && !duplex.dead) return duplex;
+  if (!LANG_NAMES[lang]) lang = "en-IN";
+  const send = (m) => { log("voice", m); if (!e.sender.isDestroyed()) e.sender.send("listen:event", m); };
+  const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
+  const proc = spawn(HELPER, [lang, "--auto", "1.8", "8", "--duplex", ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
+  const d = duplex = { proc, waits: new Map(), barged: false, dead: false, said: "", hear: hearing(send, lang) };
+  log("duplex start", lang);
+  readline.createInterface({ input: proc.stdout }).on("line", (l) => {
+    let m; try { m = JSON.parse(l); } catch { return; }
+    if (m.type === "played") { const w = d.waits.get(m.file); if (w) { d.waits.delete(m.file); w(m.ok !== "0"); } return; }
+    if (m.type === "done" || m.type === "barging" || m.type === "ready" && !d.barged) return;
+    if (m.type === "error") { log("duplex error", m.message); return; }
+    if (m.talking) {
+      if (d.barged) return;
+      if (!VoiceLogic.isCuttingIn(m.text, d.said)) { if (m.text !== d.lastHeard) log("duplex heard", m.text.slice(-120)); d.lastHeard = m.text; return; } // Vaani hearing itself
+      d.barged = true; proc.stdin.write("barge\n");
+      log("barge", { heard: m.text });
+      // Vaani stops at once and drops what was queued; the screen is told it is listening, then that speech ended.
+      speakSeq++; chain = Promise.resolve(); queued = 0;
+      for (const w of d.waits.values()) w(false); d.waits.clear();
+      listener = proc;
+      send({ type: "ready", barge: true });
+      if (voicing) { announce(voicing, "end", ""); voicing = null; }
+      send({ type: "partial", text: m.text });
+      return;
+    }
+    if (d.barged) d.hear.line(m);
+  });
+  proc.stderr.on("data", (x) => log("duplex stderr", String(x).slice(0, 300)));
+  proc.on("error", (err) => log("duplex spawn error", err.message));
+  proc.on("exit", (code, signal) => {
+    log("duplex exit", { code, signal, barged: d.barged });
+    d.dead = true; if (duplex === d) duplex = null;
+    for (const w of d.waits.values()) w(false); d.waits.clear();
+    if (d.barged) { d.hear.done().then(() => send({ type: "ended" })); if (listener === proc) listener = null; }
+  });
+  return d;
+}
+function playDuplex(d, file, text) {
+  return new Promise((resolve) => {
+    if (d.dead || d.barged) return resolve(false);
+    d.waits.set(file, resolve); d.said += " " + text;
+    try { d.proc.stdin.write(`play ${file}\t${text.replace(/[\t\n]+/g, " ")}\n`); } catch { d.waits.delete(file); resolve(false); }
+  });
+}
+function hushDuplex() { const d = duplex; if (!d || d.barged) return; d.dead = true; duplex = null; try { d.proc.stdin.write("hush\n"); } catch {} for (const w of d.waits.values()) w(false); d.waits.clear(); }
 ipcMain.handle("listen:stop", () => { if (listener) listener.stdin.write("stop\n"); return true; });
 
 // ---------- voice out: Apple's own voices, best quality first ----------
@@ -244,17 +306,19 @@ function pieces(text) {
 }
 let chain = Promise.resolve(), queued = 0, voicing = null; // voicing: who was told "start" and not yet "end"
 // Stops whatever is queued; the screen is told the speech ended, so it never waits for an "end" that won't come.
-function resetVoice() { speakSeq++; chain = Promise.resolve(); queued = 0; if (speaking) speaking.kill("SIGTERM"); if (voicing) { announce(voicing, "end", ""); voicing = null; } }
+function resetVoice() { speakSeq++; chain = Promise.resolve(); queued = 0; hushDuplex(); if (speaking) speaking.kill("SIGTERM"); if (voicing) { announce(voicing, "end", ""); voicing = null; } }
 async function makePiece(text, v, file, around, lang, gender) {
   let ok = v.engine === "elevenlabs" ? await elevenTTS(text, v, file, elKey(), around) : await microsoftTTS(text, v.id, file);
   if (!ok && v.engine === "elevenlabs") ok = await microsoftTTS(text, (NEURAL[lang] || NEURAL["en-IN"])[gender === "male" ? "male" : "female"], file);
   return ok;
 }
-ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId, append }) => {
+ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId, append, duplex: both }) => {
   if (process.env.VAANI_UITEST) return true; // screen tests stay silent
   text = String(text || "").slice(0, 2000);
   if (!text.trim()) return true;
   if (!append) resetVoice();
+  if (both && listener && !duplex) both = false; // the person is already talking
+  if (both) startDuplex(_e, lang); // started now, so its echo cancellation is ready when the first piece is
   const seq = speakSeq, v = voiceFor(lang, gender), list = pieces(text);
   let made = Promise.resolve(true), mine = chain;
   queued += list.length;
@@ -266,9 +330,10 @@ ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId, append }) =
       const ok = await ready;
       if (seq !== speakSeq) return;
       if (!voicing) { voicing = _e; announce(_e, "start", text); }
-      if (ok) { if (i === 0) log("spoke", { engine: v.engine, voice: v.id, pieces: list.length }); await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
-      else { if (i === 0) log("spoke", { engine: "mac", voice: fallbackId }); await play(SPEAKER, [String(fallbackId || ""), "1"], piece); }
-      if (seq === speakSeq && --queued === 0) { voicing = null; announce(_e, "end", text); }
+      const d = both && duplex && !duplex.dead ? duplex : null;
+      if (ok) { if (i === 0) log("spoke", { engine: v.engine, voice: v.id, pieces: list.length, duplex: !!d }); if (d) await playDuplex(d, file, piece); else await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
+      else { if (i === 0) log("spoke", { engine: "mac", voice: fallbackId }); if (d) d.said += " " + piece; await play(SPEAKER, [String(fallbackId || ""), "1"], piece); }
+      if (seq === speakSeq && --queued === 0) { voicing = null; announce(_e, "end", text); if (duplex && !duplex.barged) { const dd = duplex; dd.dead = true; duplex = null; try { dd.proc.stdin.write("end\n"); } catch {} } }
     });
   });
   await mine;
@@ -690,15 +755,90 @@ ipcMain.handle("share", async (e, { text, rect, openTeams }) => {
 // The rules live in one shared file (brain/rules.cjs) so the app, the controller and the scoring use the same text.
 const { rules } = require(path.join(path.dirname(CFG.server), "../brain/rules.cjs"));
 
+// ---------- the fast lane: everyday questions answered from the morning copy in well under a second ----------
+// ../src/fast.js runs the same certified tools without the language model, for the questions it fully understands
+// ("how is revenue this year?", "only the South", "how will this month end?"); everything else goes to the brain.
+// The brain is told what the fast lane answered, so "why?" afterwards still makes sense.
+let fastProc = null, fastSeq = 0;
+const fastWait = new Map(), fastLast = new Map(), fastNotes = new Map();
+function startFast() {
+  if (fastProc) return fastProc;
+  fastProc = spawn(CFG.node, [path.join(path.dirname(CFG.server), "fast.js"), "--serve"], { env: { ...process.env, VAANI_COMPANY: PACK.id }, stdio: ["pipe", "pipe", "pipe"] });
+  readline.createInterface({ input: fastProc.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } const w = fastWait.get(m.id); if (w) { fastWait.delete(m.id); w(m); } });
+  fastProc.stderr.on("data", (d) => log("fast lane", String(d).slice(0, 300)));
+  fastProc.on("close", () => { fastProc = null; for (const w of fastWait.values()) w({ miss: "stopped" }); fastWait.clear(); });
+  return fastProc;
+}
+function fastAsk(person, question, lang) {
+  if (process.env.VAANI_NOFAST) return Promise.resolve({ miss: "off" });
+  const id = ++fastSeq, own = person.key === "owner" ? null : person.tools || CERTIFIED;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { fastWait.delete(id); resolve({ miss: "slow" }); }, 2500);
+    fastWait.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    try { startFast().stdin.write(JSON.stringify({ id, key: person.key, question, lang, last: fastLast.get(person.key) || null, allowed: own }) + "\n"); }
+    catch { fastWait.delete(id); clearTimeout(timer); resolve({ miss: "error" }); }
+  });
+}
+// What the brain answered, in the fast lane's terms, so a short follow-up to it ("only the South") can be fast too.
+function lastFromTools(tools) {
+  const t = (tools || []).find((x) => ["sales_summary", "why_did_it_move", "month_end_forecast", "branch_rank", "target_progress", "budget_vs_actual", "sales_trend"].includes(x.name));
+  if (!t || (tools || []).some((x) => ["customer_history", "top_list", "lost_customers"].includes(x.name))) return null;
+  const a = t.input || {}, filters = {};
+  for (const k of ["branch", "region", "channel"]) if (a[k]) filters[k] = a[k];
+  const intent = { sales_summary: "summary", why_did_it_move: "summary", month_end_forecast: "forecast", branch_rank: "rank", target_progress: "target", budget_vs_actual: "budget", sales_trend: "trend" }[t.name];
+  return { intent, filters, period: ["DAY", "FY"].includes(a.period) ? "MTD" : a.period || (intent === "budget" || intent === "trend" ? "YTD" : "MTD"), measure: a.measure || "revenue" };
+}
+if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST) app.whenReady().then(() => startFast());
+app.on("before-quit", () => { try { fastProc?.kill("SIGTERM"); } catch {} });
+
 let asking = null;
 ipcMain.handle("ask:cancel", () => { if (asking) asking.kill("SIGTERM"); if (brain) brain.cancel(); return true; });
-ipcMain.handle("ask", (e, { personId, question, history, lang, fresh }) => {
+ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh }) => {
   const progress = (msg) => { if (!e.sender.isDestroyed()) e.sender.send("ask:progress", msg); };
   // Pin refreshes ask "fresh", outside the conversation; everything else goes to the warm session.
   if (fresh || process.env.VAANI_COLD) return runAsk(personId, question, history, lang, progress);
-  return warmFor(personId).ask(question, lang, progress);
+  const person = PEOPLE[personId];
+  const t0 = Date.now(), ready = await preparedBrief(personId, question, lang);
+  if (ready) {
+    log("ask brief prepared", { person: personId, waited: Date.now() - t0 });
+    const notes = fastNotes.get(personId) || []; notes.push(`the morning brief → ${ready.spec.say || ready.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
+    if (person) { const l = lastFromTools(ready.tools); if (l) fastLast.set(person.key, l); }
+    return { ...ready, ms: Date.now() - t0 };
+  }
+  const quick = person ? await fastAsk(person, question, lang) : { miss: "no person" };
+  if (quick.spec) {
+    log("ask fast", { person: personId, lang, question, ms: quick.ms, intent: quick.intent?.intent });
+    fastLast.set(person.key, quick.intent);
+    const notes = fastNotes.get(personId) || []; notes.push(`"${question}" → ${quick.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
+    return { spec: quick.spec, receipts: quick.receipts, tools: quick.tools, ms: quick.ms, fast: true };
+  }
+  log("fast lane passed", { reason: quick.miss, error: quick.error });
+  const notes = fastNotes.get(personId); fastNotes.delete(personId);
+  const asked = notes?.length ? `[Context only, already shown to the person just before this question: ${notes.join("; ")}. Reply with the usual single JSON object.] ${question}` : question;
+  const res = await warmFor(personId).ask(asked, lang, progress);
+  if (person && res && !res.error) { const l = lastFromTools(res.tools); if (l) fastLast.set(person.key, l); else fastLast.delete(person.key); }
+  return res;
 });
 ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); return true; });
+// The morning brief is the most asked question and takes the brain about twenty seconds, so it is prepared quietly
+// in its own session when the person signs in (once per person, language and day of data) and is ready on tap.
+const briefs = new Map();
+const briefKey = (personId, question, lang, asOf) => `${personId}|${lang}|${asOf}|${question}`;
+ipcMain.handle("brief:prepare", async (_e, { personId, question, lang }) => {
+  if (process.env.VAANI_UITEST || process.env.VAANI_SELFTEST || !PEOPLE[personId]) return false;
+  const i = await localInfo(); if (!i.exists) return false;
+  const k = briefKey(personId, question, lang, i.data_as_of);
+  if (!briefs.has(k)) {
+    const t0 = Date.now();
+    briefs.set(k, runAsk(personId, question, [], lang, () => {}).then((r) => { log("brief ready", { person: personId, ms: Date.now() - t0, ok: !r.error }); if (r.error) briefs.delete(k); return r; }));
+  }
+  return true;
+});
+async function preparedBrief(personId, question, lang) {
+  const i = await localInfo(); const p = i.exists && briefs.get(briefKey(personId, question, lang, i.data_as_of));
+  if (!p) return null;
+  const r = await p; return r && r.spec ? r : null;
+}
 
 // ---------- the warm brain: one running Claude Code session per signed-in person ----------
 // Starting Claude Code, its tools and the key server takes several seconds; doing it once at sign-in

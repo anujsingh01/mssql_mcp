@@ -7,9 +7,16 @@
 // "--words <file>": names the company uses (one per line), so the recogniser expects them.
 // "--record <file.wav>": also keeps what was heard as 16 kHz mono audio, so a second, stronger recogniser
 // (Whisper, on this Mac) can hear it again; the "final" line then carries "audio".
+// "--duplex": Vaani talks and listens at once. Lines "play <file>\t<text>" on stdin are played through this
+// process's own audio engine with Apple's voice processing (echo cancellation) switched on, so the microphone
+// hears the person but hardly hears Vaani. Partial words heard while it talks are printed with "talking": "1";
+// the app decides whether that is the person cutting in and sends "barge": playback stops and the turn goes on
+// like --auto listening. "end" means nothing more will be played ({"type":"done"} once it has finished);
+// "hush" stops at once. Each file prints {"type":"played","file":...} when it has been heard.
 import Foundation
 import AVFoundation
 import Speech
+import AudioToolbox
 
 setvbuf(stdout, nil, _IOLBF, 0)
 func emit(_ obj: [String: String]) {
@@ -62,6 +69,20 @@ let pauseSec = auto && args.count > 3 ? Double(args[3]) ?? 1.3 : 1.3
 let noSpeechSec = auto && args.count > 4 ? Double(args[4]) ?? 8 : 8
 func flag(_ name: String) -> String? { if let i = args.firstIndex(of: name), i + 1 < args.count { return args[i + 1] } ; return nil }
 let recordPath = flag("--record")
+let duplex = args.contains("--duplex")
+var inTurn = !duplex      // in duplex mode the turn starts only when the person cuts in
+var ending = false        // "end": exit once everything queued has been played
+var playing = 0           // files scheduled and not yet heard
+// Duplex audio goes through Apple's voice-processing unit directly (AVAudioEngine's version will not start with
+// an output on Macs whose microphone and speakers are separate devices): 48 kHz mono for both ways.
+let vpFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
+var vpUnit: AudioUnit?
+let playLock = NSLock()
+var playQ: [Float] = []      // samples still to be played
+var playPos = 0
+var playMarks: [(end: Int, file: String)] = []
+var ring: [Int16] = []    // the last two seconds heard before the person cut in, for Whisper
+var spokenNow = ""
 if let w = flag("--words"), let txt = try? String(contentsOfFile: w, encoding: .utf8) {
   request.contextualStrings = Array(txt.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(100))
 }
@@ -87,7 +108,7 @@ func pauseFor(_ text: String) -> Double {
 func finish() {
   if finished { return }
   finished = true
-  if !stopping { engine.stop(); engine.inputNode.removeTap(onBus: 0) }
+  if !stopping { stopAudio() }
   recFile = nil // closes the file so it is complete before anyone reads it
   var out = ["type": "final", "text": lastText]
   if let p = recordPath, recFrames > 4800, !lastText.isEmpty { out["audio"] = p } // at least 0.3 seconds
@@ -95,29 +116,128 @@ func finish() {
   exit(0)
 }
 
-func start() {
-  let input = engine.inputNode
-  let format = input.outputFormat(forBus: 0)
-  if let p = recordPath {
-    let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
-      AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
-    recFile = try? AVAudioFile(forWriting: URL(fileURLWithPath: p), settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
-    recConverter = AVAudioConverter(from: format, to: recFormat)
+func openRecording() {
+  guard let p = recordPath else { return }
+  let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+    AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+  recFile = try? AVAudioFile(forWriting: URL(fileURLWithPath: p), settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
+  if let f = recFile, !ring.isEmpty, let b = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: AVAudioFrameCount(ring.count)) {
+    b.frameLength = AVAudioFrameCount(ring.count)
+    ring.withUnsafeBufferPointer { src in b.int16ChannelData![0].update(from: src.baseAddress!, count: ring.count) }
+    try? f.write(from: b); recFrames += AVAudioFramePosition(ring.count)
   }
-  input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in
-    request.append(buf)
-    guard let c = recConverter, let f = recFile else { return }
-    let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / format.sampleRate) + 64
-    guard let out = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: cap) else { return }
-    var fed = false, err: NSError?
-    c.convert(to: out, error: &err) { _, status in
-      if fed { status.pointee = .noDataNow; return nil }
-      fed = true; status.pointee = .haveData; return buf
+  ring = []
+}
+
+// ---------- duplex: playing Vaani's voice through the echo-cancelled engine ----------
+func doneIfIdle() { if duplex && ending && playing == 0 && !inTurn { emit(["type": "done"]); exit(0) } }
+func play(_ path: String) {
+  guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
+        let src = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+        (try? file.read(into: src)) != nil,
+        let conv = AVAudioConverter(from: file.processingFormat, to: vpFormat),
+        let out = AVAudioPCMBuffer(pcmFormat: vpFormat, frameCapacity: AVAudioFrameCount(Double(src.frameLength) * 48000 / file.processingFormat.sampleRate) + 4096)
+  else { emit(["type": "played", "file": path, "ok": "0"]); return }
+  var fed = false, err: NSError?
+  conv.convert(to: out, error: &err) { _, status in
+    if fed { status.pointee = .endOfStream; return nil }
+    fed = true; status.pointee = .haveData; return src
+  }
+  let samples = UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength))
+  playLock.lock(); playQ.append(contentsOf: samples); playMarks.append((playQ.count, path)); playLock.unlock()
+  playing += 1
+}
+// Called on the audio thread for every block the speakers need: Vaani's voice, or silence.
+let renderCB: AURenderCallback = { _, _, _, _, frames, data in
+  guard let data = data else { return noErr }
+  let out = UnsafeMutableAudioBufferListPointer(data)[0].mData!.assumingMemoryBound(to: Float.self)
+  var done: [String] = []
+  playLock.lock()
+  let n = min(Int(frames), playQ.count - playPos)
+  if n > 0 { playQ.withUnsafeBufferPointer { q in out.update(from: q.baseAddress! + playPos, count: n) }; playPos += n }
+  if n < Int(frames) { (out + max(n, 0)).update(repeating: 0, count: Int(frames) - max(n, 0)) }
+  while let m = playMarks.first, m.end <= playPos { done.append(m.file); playMarks.removeFirst() }
+  if playPos >= playQ.count && !playQ.isEmpty { playQ = []; playPos = 0 }
+  playLock.unlock()
+  if !done.isEmpty { DispatchQueue.main.async { for f in done { playing -= 1; if !inTurn { emit(["type": "played", "file": f]) } }; doneIfIdle() } }
+  return noErr
+}
+// Called on the audio thread when the microphone has a block ready (already echo-cancelled).
+let inputCB: AURenderCallback = { _, flags, ts, _, frames, _ in
+  guard let unit = vpUnit, let buf = AVAudioPCMBuffer(pcmFormat: vpFormat, frameCapacity: frames) else { return noErr }
+  buf.frameLength = frames
+  let err = AudioUnitRender(unit, flags, ts, 1, frames, buf.mutableAudioBufferList)
+  if err == noErr { heardBuffer(buf, vpFormat) }
+  return err
+}
+func startVoiceProcessing() {
+  var desc = AudioComponentDescription(componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_VoiceProcessingIO,
+    componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+  guard let comp = AudioComponentFindNext(nil, &desc), AudioComponentInstanceNew(comp, &vpUnit) == noErr, let u = vpUnit else { fail("Echo cancellation is not available on this Mac.") }
+  var one: UInt32 = 1
+  AudioUnitSetProperty(u, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &one, 4)
+  AudioUnitSetProperty(u, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &one, 4)
+  var asbd = vpFormat.streamDescription.pointee, size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+  AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &asbd, size)
+  AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &asbd, size)
+  var render = AURenderCallbackStruct(inputProc: renderCB, inputProcRefCon: nil)
+  AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &render, UInt32(MemoryLayout<AURenderCallbackStruct>.size))
+  var input = AURenderCallbackStruct(inputProc: inputCB, inputProcRefCon: nil)
+  AudioUnitSetProperty(u, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &input, UInt32(MemoryLayout<AURenderCallbackStruct>.size))
+  let e1 = AudioUnitInitialize(u); if e1 != noErr { fail("Echo cancellation could not start (\(e1)).") }
+  let e2 = AudioOutputUnitStart(u); if e2 != noErr { fail("The microphone could not start with echo cancellation (\(e2)).") }
+}
+func stopAudio() {
+  if let u = vpUnit { AudioOutputUnitStop(u); return }
+  engine.stop(); engine.inputNode.removeTap(onBus: 0)
+}
+func barge() {
+  if inTurn { return }
+  inTurn = true
+  playLock.lock(); playQ = []; playPos = 0; playMarks = []; playLock.unlock(); playing = 0
+  openRecording()
+  // What was heard so far is mostly Vaani's own voice: the turn starts from the person's words (the app strips
+  // the echo), and the pause timer starts now.
+  startedAt = Date(); lastChange = Date()
+  emit(["type": "barging"])
+}
+
+// Every block heard: to the recogniser, and kept as 16 kHz audio for Whisper (in duplex mode only the last two
+// seconds until the person cuts in).
+func heardBuffer(_ buf: AVAudioPCMBuffer, _ format: AVAudioFormat) {
+  request.append(buf)
+  guard let c = recConverter, recFile != nil || (duplex && !inTurn) else { return }
+  let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / format.sampleRate) + 64
+  guard let out = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: cap) else { return }
+  var fed = false, err: NSError?
+  c.convert(to: out, error: &err) { _, status in
+    if fed { status.pointee = .noDataNow; return nil }
+    fed = true; status.pointee = .haveData; return buf
+  }
+  guard out.frameLength > 0 else { return }
+  if let f = recFile { try? f.write(from: out); recFrames += AVAudioFramePosition(out.frameLength) }
+  else {
+    let chunk = Array(UnsafeBufferPointer(start: out.int16ChannelData![0], count: Int(out.frameLength)))
+    DispatchQueue.main.async {
+      if recFile != nil { return }
+      ring.append(contentsOf: chunk); if ring.count > 32000 { ring.removeFirst(ring.count - 32000) }
     }
-    if out.frameLength > 0 { try? f.write(from: out); recFrames += AVAudioFramePosition(out.frameLength) }
   }
-  engine.prepare()
-  do { try engine.start() } catch { fail("The microphone could not start: \(error.localizedDescription)") }
+}
+
+func start() {
+  if duplex {
+    if recordPath != nil { recConverter = AVAudioConverter(from: vpFormat, to: recFormat) }
+    startVoiceProcessing()
+  } else {
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    if recordPath != nil { recConverter = AVAudioConverter(from: format, to: recFormat) }
+    openRecording()
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in heardBuffer(buf, format) }
+    engine.prepare()
+    do { try engine.start() } catch { fail("The microphone could not start: \(error.localizedDescription)") }
+  }
   task = recognizer.recognitionTask(with: request) { result, error in
     if let r = result {
       let t = r.bestTranscription.formattedString
@@ -135,10 +255,15 @@ func start() {
           let full = (committed + " " + lastPiece).trimmingCharacters(in: .whitespaces)
           if full != lastText { lastText = full; lastChange = Date() }
         }
-        if isFinal { finish() } else { emit(["type": "partial", "text": lastText]) }
+        if isFinal && inTurn { finish() }
+        else if isFinal { // the recogniser gave up while Vaani talked: start a fresh one so the person can still cut in
+          committed = ""; lastPiece = ""; lastText = ""
+        }
+        else if inTurn { emit(["type": "partial", "text": lastText]) }
+        else { emit(["type": "partial", "text": lastText, "talking": "1"]) }
       }
     }
-    if error != nil && !finished {
+    if error != nil && !finished && inTurn {
       if lastText.isEmpty && !auto { emit(["type": "error", "message": "I could not hear anything. Check the microphone and try again."]) ; finished = true; exit(1) }
       finish()
     }
@@ -148,7 +273,7 @@ func start() {
   if auto {
     // Hands-free: watch for the pause that ends a sentence.
     Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
-      if stopping || finished { return }
+      if stopping || finished || !inTurn { return }
       let now = Date()
       if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) { stop() }
       else if lastText.isEmpty && now.timeIntervalSince(startedAt) > noSpeechSec { stop() }
@@ -159,7 +284,7 @@ func start() {
 func stop() {
   if stopping { return }
   stopping = true
-  engine.stop(); engine.inputNode.removeTap(onBus: 0); request.endAudio()
+  stopAudio(); request.endAudio()
   DispatchQueue.main.asyncAfter(deadline: .now() + (auto ? 1.0 : 2.5)) { finish() } // safety: never hang
 }
 
@@ -173,7 +298,18 @@ SFSpeechRecognizer.requestAuthorization { status in
 
 // Read stdin on a background thread; "stop" or end of input finishes listening.
 Thread.detachNewThread {
-  while let line = readLine() { if line.trimmingCharacters(in: .whitespaces) == "stop" { break } }
-  DispatchQueue.main.async { stop() }
+  while let line = readLine() {
+    let cmd = line.trimmingCharacters(in: .whitespaces)
+    if cmd == "stop" { break }
+    if !duplex { continue }
+    if cmd.hasPrefix("play ") {
+      let rest = String(cmd.dropFirst(5)), parts = rest.split(separator: "\t", maxSplits: 1).map(String.init)
+      DispatchQueue.main.async { if !inTurn { spokenNow = parts.count > 1 ? parts[1] : ""; play(parts[0]) } }
+    }
+    else if cmd == "barge" { DispatchQueue.main.async { barge() } }
+    else if cmd == "end" { DispatchQueue.main.async { ending = true; doneIfIdle() } }
+    else if cmd == "hush" { DispatchQueue.main.async { if !inTurn { stopAudio(); emit(["type": "done"]); exit(0) } } }
+  }
+  DispatchQueue.main.async { if duplex && !inTurn { stopAudio(); emit(["type": "done"]); exit(0) }; stop() }
 }
 RunLoop.main.run()

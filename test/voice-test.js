@@ -33,7 +33,9 @@ check("After a pause, a new piece of text is added to the earlier one, not put i
 const main = fs.readFileSync(path.join(root, "app/main.js"), "utf8");
 check("The normal pause before answering is 1.8 seconds, not 1.3", /"--auto", "1\.8"/.test(main));
 const html = fs.readFileSync(path.join(root, "app/renderer/index.html"), "utf8"), rjs = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
-check("By default the microphone closes while Vaani talks, and opens again when it stops", /store\.get\("bargeIn", false\)/.test(rjs) && /if \(!bargeIn\) \{ if \(listening\) \{ drop = true; window\.vaani\.listenStop\(\); \} return; \}/.test(rjs) && /!bargeIn && conversation && !busy/.test(rjs));
+check("The ordinary microphone closes while Vaani talks, and opens again when it stops", /if \(listening\) \{ drop = true; window\.vaani\.listenStop\(\); \}/.test(rjs) && /if \(conversation && !busy && !needsQuiet\) setTimeout/.test(rjs) && /if \(keepTalking && \(talking \|\| voiceQueued\)\) return;/.test(rjs));
+check("Talking over Vaani uses the echo-cancelled helper, only in a conversation", /bargeIn && conversation && !needsQuiet/.test(rjs) && /"--duplex"/.test(main) && /kAudioUnitSubType_VoiceProcessingIO/.test(fs.readFileSync(path.join(root, "app/native/listen.swift"), "utf8")));
+check("Cutting in stops Vaani at once and says no more of that answer", /VoiceLogic\.isCuttingIn\(m\.text, d\.said\)/.test(main) && /speakSeq\+\+; chain = Promise\.resolve\(\); queued = 0;/.test(main) && /m\.barge\) \{ cutShort = true;/.test(rjs));
 check("Whatever the microphone caught as Vaani started talking is thrown away, not asked", /if \(drop\) \{ drop = false; buffer = ""; return; \}/.test(rjs));
 check("Vaani does not read Today out by itself at sign-in unless the person turns that on", /id="autobrief">/.test(html) && /store\.get\("autoToday", false\)/.test(rjs));
 
@@ -72,7 +74,7 @@ check("No reply lists what Vaani can do (revenue, budget, targets…)", ["Good m
 check("The greeting is taken off the question before the brain answers, so it does not greet twice", S.withoutGreeting("Good morning Vaani, how were sales yesterday?") === "How were sales yesterday?" && S.withoutGreeting("Hi, good evening. Show me Chennai") === "Show me Chennai");
 const rend0 = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
 check("Only short replies (fine, nice) end early; a greeting keeps the full wait so a question after it is not cut", /st\.kind === "fine" \|\| st\.kind === "nice"\)\) quickEnd/.test(rend0) && !/kind === "greet" \?/.test(rend0));
-check("With the microphone closed while Vaani talks, repeating Vaani's words is never dropped as echo", /if \(!bargeIn\) heard = "";/.test(rend0));
+check("With the microphone closed while Vaani talks, repeating Vaani's words is never dropped as echo", /if \(!listening\) heard = "";/.test(rend0));
 const rend = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
 check("The screen answers small talk itself, before asking the brain", /SmallTalk\.reply\(text/.test(rend) && /if \(st\) smallTalk\(text, st\); else ask\(/.test(rend));
 
