@@ -119,7 +119,10 @@ async function whisperHear(file, lang, apple) {
   try {
     const form = new FormData();
     form.append("file", new Blob([fs.readFileSync(file)], { type: "audio/wav" }), "said.wav");
-    form.append("response_format", "text"); form.append("language", lang.startsWith("hi") ? "hi" : "en");
+    // Hindi words in an English conversation ("Jaipur branch mein pichle 6 mahine ka"): told "English", Whisper
+    // translates them into odd English, so it is told "Hindi" then and writes what was said.
+    const mixed = (apple.toLowerCase().match(/\b(mein|ka|ki|ke|hai|hain|kya|kaisa|kaise|kitna|kitne|pichle|pichhle|batao|bataiye|dikhao|aur|sirf|wala|wali|kyon|kyun|mahine|saal|hafte)\b/g) || []).length >= 2;
+    form.append("response_format", "text"); form.append("language", lang.startsWith("hi") || mixed ? "hi" : "en");
     form.append("temperature", "0"); form.append("beam_size", "1");
     if (vocabPrompt) form.append("prompt", vocabPrompt);
     const r = await fetch(`http://127.0.0.1:${WHISPER.port}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(WHISPER.wait) });
@@ -763,7 +766,7 @@ let fastProc = null, fastSeq = 0;
 const fastWait = new Map(), fastLast = new Map(), fastNotes = new Map();
 function startFast() {
   if (fastProc) return fastProc;
-  fastProc = spawn(CFG.node, [path.join(path.dirname(CFG.server), "fast.js"), "--serve"], { env: { ...process.env, VAANI_COMPANY: PACK.id }, stdio: ["pipe", "pipe", "pipe"] });
+  fastProc = spawn(CFG.node, [path.join(path.dirname(CFG.server), "fast.js"), "--serve"], { env: { ...process.env, VAANI_COMPANY: PACK.id, VAANI_LOCAL_ONLY: "1" }, stdio: ["pipe", "pipe", "pipe"] });
   readline.createInterface({ input: fastProc.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } const w = fastWait.get(m.id); if (w) { fastWait.delete(m.id); w(m); } });
   fastProc.stderr.on("data", (d) => log("fast lane", String(d).slice(0, 300)));
   fastProc.on("close", () => { fastProc = null; for (const w of fastWait.values()) w({ miss: "stopped" }); fastWait.clear(); });
@@ -1226,7 +1229,7 @@ function parseJson(t) {
   return null;
 }
 function friendly(t) {
-  if (/log ?in|auth|credential/i.test(t)) return "Claude Code is not signed in on this Mac. Open Terminal, run claude, and sign in.";
+  if (/log ?in|auth|credential/i.test(t)) return "Vaani's AI has been signed out on this Mac (the sign-in expires from time to time). Quick questions like revenue, target and branch ranking still work. To fix it, open Terminal, type: claude auth login, and sign in in the browser.";
   if (/usage limit|rate limit/i.test(t)) return "Your Claude usage limit is reached for now. Try again later.";
   return "Something went wrong while answering. Ask again in a moment.";
 }

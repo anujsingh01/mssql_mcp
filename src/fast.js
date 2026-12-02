@@ -377,6 +377,8 @@ export async function answer({ key, question, lang = "en-IN", last = null, allow
   const L = lang === "hi-IN" ? "hi" : lang === "en-IN" || !lang ? "en" : null;
   if (!L) return { miss: "language" };
   if (!local.localInfo()) return { miss: "no copy" };
+  // Only a fresh copy: an old one would give yesterday's numbers, and the live database is too slow for this lane.
+  if (!local.localIsFresh() && !process.env.VAANI_FAST_ANY_COPY) return { miss: "copy not fresh" };
   const x = understand(question, last);
   if (!x) return { miss: "not understood" };
   const h = toolsFor(key), trace = [], receipts = [];
