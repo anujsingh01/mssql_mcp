@@ -198,7 +198,7 @@ function startDuplex(e, lang) {
     if (m.type === "error") { log("duplex error", m.message); return; }
     if (m.talking) {
       if (d.barged) return;
-      if (!VoiceLogic.isCuttingIn(m.text, d.said)) { if (m.text !== d.lastHeard) log("duplex heard", m.text.slice(-120)); d.lastHeard = m.text; return; } // Vaani hearing itself
+      if (!VoiceLogic.isCuttingIn(m.text, d.said, 2)) /* echo-cancelled, so two new words are enough */ { if (m.text !== d.lastHeard) log("duplex heard", m.text.slice(-120)); d.lastHeard = m.text; return; } // Vaani hearing itself
       d.barged = true; proc.stdin.write("barge\n");
       log("barge", { heard: m.text });
       // Vaani stops at once and drops what was queued; the screen is told it is listening, then that speech ended.
@@ -320,7 +320,6 @@ ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId, append, dup
   text = String(text || "").slice(0, 2000);
   if (!text.trim()) return true;
   if (!append) resetVoice();
-  if (both && listener && !duplex) both = false; // the person is already talking
   if (both) startDuplex(_e, lang); // started now, so its echo cancellation is ready when the first piece is
   const seq = speakSeq, v = voiceFor(lang, gender), list = pieces(text);
   let made = Promise.resolve(true), mine = chain;
@@ -549,13 +548,22 @@ ipcMain.handle("voice:prepare", (_e, lang, gender) => {
   if (!listener && LANG_NAMES[lang]) { const t = Date.now(); const w = spawn(HELPER, ["--warm", lang]); w.on("error", () => {}); w.on("exit", () => log("voice warm", { lang, ms: Date.now() - t })); }
   return true;
 });
-ipcMain.handle("filler", async (e, { kind, lang, gender }) => {
+ipcMain.handle("filler", async (e, { kind, lang, gender, duplex: both }) => {
   const list = PHRASES[lang]?.[kind]?.(gender) || PHRASES["en-IN"][kind](gender);
   const text = list[Math.floor(Math.random() * list.length)];
   const file = clipFile(voiceFor(lang, gender), text);
   resetVoice();
   const seq = speakSeq;
   announce(e, "start", text);
+  // In a conversation "let me check" is played with echo cancellation too, so the rest of a sentence said over it
+  // is still heard.
+  if (fs.existsSync(file) && both && HELPER) {
+    voicing = e; const d = startDuplex(e, lang);
+    await playDuplex(d, file, text);
+    if (voicing === e && seq === speakSeq) { voicing = null; announce(e, "end", text); }
+    if (duplex === d && !d.barged) { d.dead = true; duplex = null; try { d.proc.stdin.write("end\n"); } catch {} }
+    return true;
+  }
   if (fs.existsSync(file)) { await play("/usr/bin/afplay", [file]); announce(e, "end", text); return true; }
   prepareClips(lang, gender); // not recorded yet: say it with the Mac voice now, record it for next time
   if (seq === speakSeq) await play(SPEAKER, ["", "1.05"], text);
@@ -794,35 +802,105 @@ function lastFromTools(tools) {
 if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST) app.whenReady().then(() => startFast());
 app.on("before-quit", () => { try { fastProc?.kill("SIGTERM"); } catch {} });
 
+// ---------- the tidy-up step: messy speech turned into one clean question by a small, quick model ----------
+// People pause, mix Hindi and English, mumble and restart. When the fast lane does not recognise what was heard, a
+// small model (in its own warm session, no tools, no data) rewrites it into one clean question, using both
+// listeners' versions and any unfinished earlier words. The fast lane then tries the clean question. It runs at the
+// same time as the brain, never instead of it, so a question it cannot help with is no slower than before.
+const TIDY_RULES = `You turn what a person said to a business voice assistant into one clean English question. The words come from speech recognition and may be broken, mixed Hindi and English, in Hindi script, or Hindi written in English letters. Keep every detail they gave (place, branch, region, channel, customer, product, person, period, measure) and add nothing. If two versions of the words are given, use both to work out what was said. If earlier words are given and the new words finish that sentence, join them; if the new words are a new question, use only the new words. Use plain words where they fit: revenue, sales, pieces, target, budget, this month, this quarter, this year, last 7 days, last N months, yesterday, branch, region, channel. Each message is independent of earlier ones. Reply with only the question.`;
+class Tidy {
+  constructor() { this.turns = 0; this.start(); }
+  start() {
+    this.dead = false; this.wait = null; this.turns = 0;
+    this.proc = spawn(CFG.claude, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", CFG.tidyModel || "haiku",
+      "--system-prompt", TIDY_RULES, "--disallowedTools", BUILTINS_OFF, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"],
+      { cwd: app.getPath("temp"), env: claudeEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    readline.createInterface({ input: this.proc.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } if (m.type === "result" && this.wait) { const w = this.wait; this.wait = null; w(m.is_error ? null : String(m.result || "").trim()); } });
+    this.proc.stderr.on("data", () => {});
+    this.proc.on("close", () => { this.dead = true; if (this.wait) { const w = this.wait; this.wait = null; w(null); } });
+    this.busy = this.send("Words: hello", 20000); // warm-up
+  }
+  send(text, ms = 8000) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { if (this.wait) { this.wait = null; resolve(null); } }, ms);
+      this.wait = (r) => { clearTimeout(timer); resolve(r); };
+      try { this.proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } }) + "\n"); } catch { this.wait = null; clearTimeout(timer); resolve(null); }
+    });
+  }
+  /** One clean question, or null. Its session is renewed every 20 questions so it stays small and quick. */
+  async clean(words, alt, prev) {
+    if (this.dead || this.turns >= 20) { try { this.proc.kill(); } catch {} this.start(); }
+    await this.busy; this.turns++;
+    const msg = [prev ? `Earlier words: ${prev}` : "", `Words: ${words}`, alt && alt.trim().toLowerCase() !== words.trim().toLowerCase() ? `Other version: ${alt}` : ""].filter(Boolean).join("\n");
+    this.busy = this.send(msg);
+    const r = await this.busy;
+    return r && r.length < 300 && !/[{}]/.test(r) ? r.replace(/^["']|["']$/g, "") : null;
+  }
+  stop() { this.dead = true; try { this.proc.kill(); } catch {} }
+}
+let tidy = null;
+const tidyModel = () => (process.env.VAANI_NOTIDY || process.env.VAANI_UITEST || process.env.VAANI_SELFTEST ? null : (tidy ||= new Tidy()));
+app.on("before-quit", () => tidy?.stop());
+// Questions that went the slow way, were joined after a pause, or were rewritten: kept so they can be reviewed and
+// added to the tests (scripts/review-misses.js). Stays on this computer.
+const MISSES = path.join(CO_DIR, "misses.jsonl");
+function noteMiss(entry) { try { fs.mkdirSync(CO_DIR, { recursive: true }); fs.appendFileSync(MISSES, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n"); } catch {} }
+
 let asking = null;
 ipcMain.handle("ask:cancel", () => { if (asking) asking.kill("SIGTERM"); if (brain) brain.cancel(); return true; });
-ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh }) => {
+ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt, prev }) => {
   const progress = (msg) => { if (!e.sender.isDestroyed()) e.sender.send("ask:progress", msg); };
   // Pin refreshes ask "fresh", outside the conversation; everything else goes to the warm session.
   if (fresh || process.env.VAANI_COLD) return runAsk(personId, question, history, lang, progress);
   const person = PEOPLE[personId];
-  const t0 = Date.now(), ready = await preparedBrief(personId, question, lang);
+  const t0 = Date.now(), ready = !prev && await preparedBrief(personId, question, lang);
   if (ready) {
     log("ask brief prepared", { person: personId, waited: Date.now() - t0 });
     const notes = fastNotes.get(personId) || []; notes.push(`the morning brief → ${ready.spec.say || ready.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
     if (person) { const l = lastFromTools(ready.tools); if (l) fastLast.set(person.key, l); }
     return { ...ready, ms: Date.now() - t0 };
   }
-  const quick = person ? await fastAsk(person, question, lang) : { miss: "no person" };
-  if (quick.spec) {
-    log("ask fast", { person: personId, lang, question, ms: quick.ms, intent: quick.intent?.intent });
+  const fastDone = (quick, asked, how) => {
+    log("ask fast", { person: personId, lang, question: asked, ms: Date.now() - t0, intent: quick.intent?.intent, how });
     fastLast.set(person.key, quick.intent);
-    const notes = fastNotes.get(personId) || []; notes.push(`"${question}" → ${quick.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
-    return { spec: quick.spec, receipts: quick.receipts, tools: quick.tools, ms: quick.ms, fast: true };
-  }
+    const notes = fastNotes.get(personId) || []; notes.push(`"${asked}" → ${quick.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
+    return { spec: quick.spec, receipts: quick.receipts, tools: quick.tools, ms: Date.now() - t0, fast: true, understood: how === "tidied" ? asked : undefined };
+  };
+  // 1. The fast lane on the words as heard (not when they may finish an earlier, unfinished sentence).
+  const quick = person && !prev ? await fastAsk(person, question, lang) : { miss: prev ? "continuation" : "no person" };
+  if (quick.spec) return fastDone(quick, question, "heard");
   log("fast lane passed", { reason: quick.miss, error: quick.error });
+  // 2. The brain and the tidy-up step start together; the tidy-up may make it a fast-lane question after all.
   const notes = fastNotes.get(personId); fastNotes.delete(personId);
-  const asked = notes?.length ? `[Context only, already shown to the person just before this question: ${notes.join("; ")}. Reply with the usual single JSON object.] ${question}` : question;
-  const res = await warmFor(personId).ask(asked, lang, progress);
+  const heard = [prev ? `[The person paused and then went on. Earlier words: "${prev}". Treat the new words as the end of that sentence if they finish it, otherwise as a new question.]` : "",
+    alt && alt.trim().toLowerCase() !== question.trim().toLowerCase() ? `[Speech heard it two ways; the other version was: "${alt}"]` : ""].filter(Boolean).join(" ");
+  const asked = `${notes?.length ? `[Context only, already shown to the person just before this question: ${notes.join("; ")}.] ` : ""}${heard ? heard + " " : ""}${notes?.length || heard ? "[Reply with the usual single JSON object.] " : ""}${question}`;
+  let winner = null;
+  const gated = (msg) => { if (winner === "fast") return; if (msg.stage === "say") winner = "brain"; progress(msg); };
+  const brainRun = warmFor(personId).ask(asked, lang, gated).then((res) => ({ res }));
+  const tidyRun = (async () => {
+    const tm = person && lang !== undefined ? tidyModel() : null; if (!tm) return null;
+    const t1 = Date.now(), clean = await tm.clean(question, alt, prev);
+    log("tidy", { heard: question, alt, prev, clean, ms: Date.now() - t1 });
+    if (!clean || winner) return null;
+    const q2 = await fastAsk(person, clean, lang === "hi-IN" ? "hi-IN" : lang);
+    if (!q2.spec || winner) { log("tidy not used", { reason: q2.miss || `the brain was already answering` }); return null; }
+    return { quick: q2, clean };
+  })().catch(() => null);
+  const first = await Promise.race([brainRun, tidyRun.then((t) => t || brainRun)]);
+  if (first.quick) {
+    winner = "fast";
+    noteMiss({ kind: "tidied", person: personId, heard: question, alt, prev, clean: first.clean });
+    brainRun.then(({ res }) => log("brain answer not needed", { ms: res?.ms }));
+    return fastDone(first.quick, first.clean, "tidied");
+  }
+  winner = winner || "brain";
+  const res = first.res;
+  noteMiss({ kind: prev ? "joined" : "slow", person: personId, heard: question, alt, prev, ms: res?.ms, ok: !res?.error });
   if (person && res && !res.error) { const l = lastFromTools(res.tools); if (l) fastLast.set(person.key, l); else fastLast.delete(person.key); }
   return res;
 });
-ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); return true; });
+ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); tidyModel(); return true; }); // the tidy-up model warms up too
 // The morning brief is the most asked question and takes the brain about twenty seconds, so it is prepared quietly
 // in its own session when the person signs in (once per person, language and day of data) and is ready on tap.
 const briefs = new Map();

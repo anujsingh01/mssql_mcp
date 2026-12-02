@@ -26,6 +26,11 @@ for (const q of ["Why did revenue move this quarter, by channel?", "How is Moons
 
 check("“now only Chennai” after a question the fast lane did not answer goes to the model", u("now only Chennai", null) === null);
 check("“Chennai this month” on its own is still answered fast", u("Chennai this month", null)?.filters.branch === "Chennai");
+check("“जयपुर ब्रांच में पिछले 6 महीने की सेल्स और ग्रोथ मॉडल दिखाओ” is Jaipur's last 6 months", (() => { const x = u("जयपुर ब्रांच में पिछले 6 महीने की सेल्स और ग्रोथ मॉडल दिखाओ"); return x?.intent === "trend" && x.months === 6 && x.filters.branch === "Jaipur"; })());
+check("“Jaipur branch mein pichle 6 mahine ki sales aur growth dikhao” (Hindi in English letters) is understood", u("Jaipur branch mein pichle 6 mahine ki sales aur growth dikhao")?.months === 6);
+check("“Show Jaipur sales for the last 6 months” is a 6-month trend", u("Show Jaipur sales for the last 6 months")?.months === 6);
+check("“why did Jaipur grow in the last 6 months” goes to the model", u("why did Jaipur grow in the last 6 months") === null);
+check("A sentence cut short (“How is revenue doing in the South, this”) is never answered instantly", u("How is revenue doing in the South, this") === null && u("show me sales for the last") === null);
 const r = await answer({ key: "owner", question: "How is revenue doing this year compared with last year?", lang: "en-IN" });
 check("A fast answer comes back in under a second with a spoken line, tiles and a receipt", r.spec && r.ms < 1000 && r.spec.say && r.spec.tiles.length && r.receipts.length, r.miss || `${r.ms} ms`);
 check("The spoken line is short (at most 45 words) and uses words, not symbols", r.spec && r.spec.say.split(/\s+/).length <= 45 && !/[₹%]/.test(r.spec.say), r.spec?.say);

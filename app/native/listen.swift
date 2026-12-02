@@ -91,6 +91,11 @@ var recFile: AVAudioFile?
 var recConverter: AVAudioConverter?
 var recFrames: AVAudioFramePosition = 0
 var lastChange = Date()
+// The sound of the voice itself: the recogniser shows words late, so the turn never ends while the person is still
+// making sound. A slowly adapting noise floor tells voice from the room's hum.
+var lastVoice = Date()
+var noiseFloor: Float = 0.003
+let voiceLock = NSLock()
 var startedAt = Date()
 
 // A sentence that ends on a word like "about" or "the", or is only a word or two, is not finished yet:
@@ -98,11 +103,14 @@ var startedAt = Date()
 let unfinished: Set<String> = ["about", "of", "the", "for", "to", "and", "or", "but", "me", "my", "our", "in", "on", "at", "by", "from",
   "with", "more", "is", "are", "was", "what", "how", "which", "why", "who", "when", "where", "a", "an", "some", "also", "show", "tell", "give",
   "compare", "between", "than", "like", "um", "uh", "so", "that", "this", "these", "those", "their", "its", "per", "vs", "versus",
-  "का", "की", "के", "में", "और", "से", "को", "पर", "या", "कि", "क्या", "बताओ", "बताइए"]
+  "का", "की", "के", "में", "और", "से", "को", "पर", "या", "कि", "क्या", "बताओ", "बताइए",
+  // Hindi as the recogniser writes it in English letters ("Jaipur branch mein pichle 6 mahine ka")
+  "ka", "ki", "ke", "mein", "main", "me", "aur", "se", "ko", "par", "ya", "kya", "wala", "wali", "wale", "liye", "bhi", "sirf"]
 func pauseFor(_ text: String) -> Double {
   let words = text.lowercased().split(whereSeparator: { $0 == " " || $0 == "," || $0 == "." || $0 == "?" })
   guard let last = words.last else { return pauseSec }
-  return words.count <= 2 || unfinished.contains(String(last)) ? pauseSec + 1.5 : pauseSec
+  if unfinished.contains(String(last)) { return pauseSec + 3.0 } // mid-sentence: people stop here to think of a name or a period
+  return words.count <= 2 ? pauseSec + 1.5 : pauseSec
 }
 
 func finish() {
@@ -198,7 +206,7 @@ func barge() {
   openRecording()
   // What was heard so far is mostly Vaani's own voice: the turn starts from the person's words (the app strips
   // the echo), and the pause timer starts now.
-  startedAt = Date(); lastChange = Date()
+  startedAt = Date(); lastChange = Date(); voiceLock.lock(); lastVoice = Date(); voiceLock.unlock()
   emit(["type": "barging"])
 }
 
@@ -206,6 +214,15 @@ func barge() {
 // seconds until the person cuts in).
 func heardBuffer(_ buf: AVAudioPCMBuffer, _ format: AVAudioFormat) {
   request.append(buf)
+  if let ch = buf.floatChannelData, buf.frameLength > 0 {
+    var sum: Float = 0; let n = Int(buf.frameLength), x = ch[0]
+    for i in 0..<n { sum += x[i] * x[i] }
+    let rms = (sum / Float(n)).squareRoot()
+    voiceLock.lock()
+    if rms < noiseFloor * 2 { noiseFloor = noiseFloor * 0.98 + rms * 0.02 } else { noiseFloor = min(noiseFloor * 1.001, 0.05) }
+    if rms > max(noiseFloor * 3.5, 0.006) { lastVoice = Date() }
+    voiceLock.unlock()
+  }
   guard let c = recConverter, recFile != nil || (duplex && !inTurn) else { return }
   let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / format.sampleRate) + 64
   guard let out = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: cap) else { return }
@@ -275,7 +292,8 @@ func start() {
     Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
       if stopping || finished || !inTurn { return }
       let now = Date()
-      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) { stop() }
+      voiceLock.lock(); let quietFor = now.timeIntervalSince(lastVoice); voiceLock.unlock()
+      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) && quietFor > 1.0 { stop() }
       else if lastText.isEmpty && now.timeIntervalSince(startedAt) > noSpeechSec { stop() }
     }
   }

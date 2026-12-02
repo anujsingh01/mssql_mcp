@@ -1,0 +1,18 @@
+[
+  {"words": "acha toh bangalore mein is saal kaisa chal raha hai", "expect": {"intent": "summary", "branch": "Bangalore", "period": "YTD"}},
+  {"words": "can you tell me um the revenue for uh mumbai this quarter", "expect": {"intent": "summary", "branch": "Mumbai", "period": "QTD"}},
+  {"words": "pichle hafte ka business kaisa raha", "expect": {"intent": "summary", "period": "WEEK"}},
+  {"words": "दिल्ली ब्रांच का पिछले 3 महीने का ट्रेंड", "expect": {"intent": "trend", "branch": "Delhi", "months": 3}},
+  {"words": "are we going to hit the target this month or not", "expect": {"intent": "target"}},
+  {"words": "east region ka revenue this year batao", "expect": {"intent": "summary", "region": "East", "period": "YTD"}},
+  {"words": "top growing branches of this quarter", "expect": {"intent": "rank", "period": "QTD"}},
+  {"words": "kaun sa branch sabse peeche hai is mahine", "expect": {"intent": "rank", "worst": true, "period": "MTD"}},
+  {"prev": "how is the", "words": "north region doing this month", "expect": {"intent": "summary", "region": "North", "period": "MTD"}},
+  {"words": "PSK channel revenue so far this year", "expect": {"intent": "summary", "channel": "PSK", "period": "YTD"}},
+  {"words": "budget ke against hum kahan hai", "expect": {"intent": "budget"}},
+  {"words": "how did the south do yesterday", "expect": {"intent": "yesterday", "region": "South"}},
+  {"words": "what did hyderabad sell to reliance this month", "expect": "model"},
+  {"words": "show me appliance sales this year", "expect": "model"},
+  {"words": "which rep sold the most in chennai", "expect": "model"},
+  {"words": "revenue between april and june", "expect": "model"}
+]

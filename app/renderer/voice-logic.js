@@ -21,9 +21,9 @@
   function novelWords(text, heard) { const hw = words(heard); return words(text).filter((w) => counts(w) && !isEcho(w, hw)); }
   const STOP = /^(stop|wait|ruko|bas|रुको|बस)\b/i;
   /** While Vaani is talking: is this the person cutting in, rather than Vaani hearing itself? */
-  function isCuttingIn(text, heard) {
+  function isCuttingIn(text, heard, enough = 3) {
     const n = novelWords(text, heard);
-    if (n.length >= 3) return true;
+    if (n.length >= enough) return true;
     const t = String(text || "").trim();
     return STOP.test(t) && !isEcho(words(t)[0], words(heard));
   }

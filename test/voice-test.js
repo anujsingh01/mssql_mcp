@@ -31,14 +31,20 @@ check("The listening helper never lets an empty last result replace what was sai
 check("A sentence ending in “about” waits longer before Vaani answers", /"about"/.test(swift) && /pauseFor\(lastText\)/.test(swift));
 check("After a pause, a new piece of text is added to the earlier one, not put in its place", /committed = \(committed \+ " " \+ lastPiece\)/.test(swift) && /let full = \(committed \+ " " \+ lastPiece\)/.test(swift));
 const main = fs.readFileSync(path.join(root, "app/main.js"), "utf8");
+check("Hindi joining words in English letters (ka, ki, mein, aur) make Vaani wait for the rest of the sentence", /"ka", "ki", "ke", "mein"/.test(fs.readFileSync(path.join(root, "app/native/listen.swift"), "utf8")));
+check("Words said after a pause, while Vaani is still on the last answer, go with the earlier words", /pendingMore = \{ prev: lastTurn\.text/.test(fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8")) && /bargedFrom = lastTurn/.test(fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8")) && /prev: more\.prev \|\| null/.test(fs.readFileSync(path.join(root, "app/preload.js"), "utf8")));
+check("Messy words the fast lane misses are tidied by a small model at the same time as the brain, never instead of it", /class Tidy/.test(main) && /Promise\.race\(\[brainRun/.test(main));
 check("The normal pause before answering is 1.8 seconds, not 1.3", /"--auto", "1\.8"/.test(main));
 const html = fs.readFileSync(path.join(root, "app/renderer/index.html"), "utf8"), rjs = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
-check("The ordinary microphone closes while Vaani talks, and opens again when it stops", /if \(listening\) \{ drop = true; window\.vaani\.listenStop\(\); \}/.test(rjs) && /if \(conversation && !busy && !needsQuiet\) setTimeout/.test(rjs) && /if \(keepTalking && \(talking \|\| voiceQueued\)\) return;/.test(rjs));
+check("The ordinary microphone closes while Vaani talks, and opens again when it stops", /if \(listening\) \{ drop = true; window\.vaani\.listenStop\(\); \}/.test(rjs) && /if \(conversation && !needsQuiet && \(!busy \|\| bargeIn\)\) setTimeout/.test(rjs) && /if \(keepTalking && \(talking \|\| voiceQueued\)\) return;/.test(rjs));
 check("Talking over Vaani uses the echo-cancelled helper, only in a conversation", /bargeIn && conversation && !needsQuiet/.test(rjs) && /"--duplex"/.test(main) && /kAudioUnitSubType_VoiceProcessingIO/.test(fs.readFileSync(path.join(root, "app/native/listen.swift"), "utf8")));
-check("Cutting in stops Vaani at once and says no more of that answer", /VoiceLogic\.isCuttingIn\(m\.text, d\.said\)/.test(main) && /speakSeq\+\+; chain = Promise\.resolve\(\); queued = 0;/.test(main) && /m\.barge\) \{ cutShort = true;/.test(rjs));
+check("Cutting in stops Vaani at once and says no more of that answer", /VoiceLogic\.isCuttingIn\(m\.text, d\.said, 2\)/.test(main) && /speakSeq\+\+; chain = Promise\.resolve\(\); queued = 0;/.test(main) && /m\.barge\) \{ cutShort = true;/.test(rjs));
 check("Whatever the microphone caught as Vaani started talking is thrown away, not asked", /if \(drop\) \{ drop = false; buffer = ""; return; \}/.test(rjs));
 check("Vaani does not read Today out by itself at sign-in unless the person turns that on", /id="autobrief">/.test(html) && /store\.get\("autoToday", false\)/.test(rjs));
 
+{ const re = new RegExp(rjs.match(/const UNFINISHED = \/(.*)\/i;/)[1], "i");
+  check("A sentence ending on a joining word waits for the rest (“…doing in the”, “…6 mahine ka”, “…महीने का”)", ["How is revenue doing in the", "Jaipur branch mein pichle 6 mahine ka", "जयपुर ब्रांच में पिछले 6 महीने का", "show me sales for"].every((t) => re.test(t)));
+  check("A finished sentence is answered at once (“How is revenue this year?”, “Chennai this month”)", !["How is revenue this year?", "Chennai this month", "how will this month end", "Show Jaipur sales for the last 6 months"].some((t) => re.test(t))); }
 // A spoken question finds its Today card.
 const ctx = { VoiceLogic: V, console, window: {}, document: {} };
 vm.createContext(ctx);
@@ -76,7 +82,7 @@ const rend0 = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8
 check("Only short replies (fine, nice) end early; a greeting keeps the full wait so a question after it is not cut", /st\.kind === "fine" \|\| st\.kind === "nice"\)\) quickEnd/.test(rend0) && !/kind === "greet" \?/.test(rend0));
 check("With the microphone closed while Vaani talks, repeating Vaani's words is never dropped as echo", /if \(!listening\) heard = "";/.test(rend0));
 const rend = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
-check("The screen answers small talk itself, before asking the brain", /SmallTalk\.reply\(text/.test(rend) && /if \(st\) smallTalk\(text, st\); else ask\(/.test(rend));
+check("The screen answers small talk itself, before asking the brain", /SmallTalk\.reply\(text/.test(rend) && /if \(st\) \{ smallTalk\(text, st\); return; \}/.test(rend));
 
 
 // Spoken answers stay short

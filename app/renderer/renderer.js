@@ -217,6 +217,15 @@ $("bargein").checked = bargeIn;
 $("bargein").onchange = () => { bargeIn = $("bargein").checked; store.set("bargeIn2", bargeIn); };
 let quickEnd = null; // ends the listen early after a complete greeting
 let talking = false, heard = "", pending = null; // heard = everything Vaani said while this listen was open
+// People pause in the middle of a sentence. Words heard while Vaani is still working on (or saying) the answer to
+// the last question, within a few seconds of it, may be the rest of that sentence: they are sent together with the
+// earlier words, and the brain or the tidy-up step decides whether they finish it or start a new question.
+const GOES_ON = 15000;
+let lastTurn = null, heardAlt = "", bargedFrom = null, pendingMore = {};
+// A sentence that stops on a joining word ("how is revenue doing in the…", "pichle 6 mahine ka…") is not finished:
+// Vaani says nothing, keeps listening, and joins what comes next; with nothing more, it answers what it has.
+const UNFINISHED = /(^|\s)(the|a|an|of|in|on|at|for|to|and|or|but|with|from|by|about|my|our|their|is|are|was|were|than|between|this|that|these|last|next|past|पिछले|ka|ki|ke|mein|main|aur|se|ko|par|ya|wala|wali|का|की|के|में|और|से|को|पर|या|वाला|वाली)[\s.?!,।…]*$/i;
+let partialStart = null;
 const BYE = /^(stop|bye|goodbye|thank you|thanks|that's all|that is all|बस|धन्यवाद|शुक्रिया)[.!\s]*$/i;
 // Telling the person's words from Vaani's own voice lives in voice-logic.js, shared with the tests.
 const novelWords = (text) => VoiceLogic.novelWords(text, heard);
@@ -234,7 +243,8 @@ window.vaani.onSpeak((s) => {
     if (!listening) heard = "";
     // The microphone opens again once Vaani stops, unless it is still working on an answer (that answer is
     // spoken next, and the conversation listens again after it).
-    if (conversation && !busy && !needsQuiet) setTimeout(() => { if (conversation && !busy && !talking && !voiceQueued && !listening) listen(true, true); }, 350);
+    // While it is still working on an answer, the microphone stays open for the rest of the person's sentence.
+    if (conversation && !needsQuiet && (!busy || bargeIn)) setTimeout(() => { if (conversation && (!busy || bargeIn) && !talking && !voiceQueued && !listening) listen(true, true); }, 350);
   }
 });
 let voiceQueued = 0; // speech asked for but maybe still being prepared (ElevenLabs takes a few seconds)
@@ -245,7 +255,7 @@ function interrupt() {
 }
 window.vaani.onListen((m) => {
   if (window.discoveryOn) return; // Discovery has its own conversation
-  if (m.type === "ready" && m.barge) { cutShort = true; voiceQueued = 0; } // talked over Vaani: say no more of this answer
+  if (m.type === "ready" && m.barge) { cutShort = true; voiceQueued = 0; bargedFrom = lastTurn && Date.now() - lastTurn.at < GOES_ON ? lastTurn.text : null; } // talked over Vaani: say no more of this answer
   if (m.type === "ready") { listening = true; setMic(busy && !talking ? "working" : "listening"); if (!talking) setState(lang === "hi-IN" ? "सुन रही हूँ…" : needsVoice ? "Listening… say yes, no, a name, or next" : conversation ? "Listening… just talk" : "Listening…"); }
   else if (m.type === "partial") {
     if (drop) return;
@@ -258,7 +268,7 @@ window.vaani.onListen((m) => {
     const st = SmallTalk.reply(m.text, { lang, after: lastSmall });
     if (st && (st.kind === "fine" || st.kind === "nice")) quickEnd = setTimeout(() => { if (listening && !talking) window.vaani.listenStop(); }, 1200);
   }
-  else if (m.type === "final") { buffer = m.text || ""; }
+  else if (m.type === "final") { buffer = m.text || ""; heardAlt = m.apple || ""; }
   else if (m.type === "error") { setState("Voice problem"); showError(m.message); endConversation(); }
   else if (m.type === "ended") {
     listening = false; clearTimeout(quickEnd);
@@ -266,15 +276,20 @@ window.vaani.onListen((m) => {
     const raw = buffer.trim(), said = heard ? stripEcho(raw) : raw;
     heard = talking ? heard : "";
     if (said) showTranscript(said, "");
+    if (!said && partialStart) { const p = partialStart; partialStart = null; heardSomething(p, { alt: heardAlt }); return; } // nothing more came: answer what was said
     if (!said) {
       if (conversation && (raw || talking || busy)) { if (!talking && !busy) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 200); return; } // only heard itself: keep listening
       setMic(busy ? "working" : "idle");
       if (conversation) endConversation("Tap the microphone to talk again."); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]);
       return;
     }
+    if (partialStart) { const p = partialStart; partialStart = null; heardSomething(said, { prev: p, alt: heardAlt }); return; } // the rest of the unfinished sentence
+    if (conversation && !busy && !talking && UNFINISHED.test(said)) { partialStart = said; showTranscript(said + " …", ""); setTimeout(() => { if (conversation && !listening) listen(true, true); }, 50); return; }
     if (conversation && BYE.test(said)) { interrupt(); endConversation(); needsEnd(); window.vaani.filler(/^(thank|thanks|धन्यवाद|शुक्रिया)/i.test(said) ? "thanks" : "bye", lang, gender); return; }
-    if (busy) { pending = said; interrupt(); setState("Got it, I'll answer that next…"); return; } // still working on the last one
-    heardSomething(said);
+    if (busy && lastTurn && Date.now() - lastTurn.at < GOES_ON) { pending = said; pendingMore = { prev: lastTurn.text, alt: heardAlt }; interrupt(); window.vaani.cancel(); return; } // the rest of the last sentence
+    if (busy) { pending = said; pendingMore = { alt: heardAlt }; interrupt(); setState("Got it, I'll answer that next…"); return; } // still working on the last one
+    const prev = bargedFrom; bargedFrom = null;
+    heardSomething(said, { prev, alt: heardAlt });
   }
 });
 function listen(auto, keepTalking = false) {
@@ -312,12 +327,15 @@ $("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("
 // A question about something on the Today screen ("tell me more about Moonstone", "the first one") carries that
 // finding along, so Vaani knows exactly what is meant (today.js).
 // Greetings and social talk ("good morning", "how are you?") get a reply at once, like a person (smalltalk.js).
-function heardSomething(text) {
+function heardSomething(text, more = {}) {
   needsHeard(text).then((done) => {
     if (done) return;
-    const st = SmallTalk.reply(text, { lang, after: lastSmall });
+    const st = !more.prev && SmallTalk.reply(text, { lang, after: lastSmall });
     lastSmall = st ? st.kind : null;
-    if (st) smallTalk(text, st); else ask(todayAbout(text), text);
+    if (st) { smallTalk(text, st); return; }
+    ask(todayAbout(text), more.prev ? `${more.prev} … ${text}` : text, more);
+    // In a conversation the microphone stays open while Vaani works, for the rest of a sentence said after a pause.
+    if (conversation && bargeIn) setTimeout(() => { if (conversation && busy && !listening && !talking && !voiceQueued) listen(true, true); }, 300);
   });
 }
 let lastSmall = null; // what the last social reply was, so "great" after "how are you?" is an answer, not "nice"
@@ -360,16 +378,17 @@ function memoryOf(spec) {
 async function ask(question, shownAs, opts = {}) {
   question = question.trim(); if (!question || busy) return null;
   busy = true; spokeEarly = !!opts.quiet; saidSoFar = ""; spokenWords = 0; cutShort = false; speech = Promise.resolve();
+  if (!opts.quiet && !opts.fresh) lastTurn = { text: shownAs || question, at: Date.now() };
   setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
   // Say something at once ("Good morning, let me pull your brief…") instead of a silent wait.
   // A question that opens with a greeting gets the greeting back first ("Very good morning! Let me check that.").
   const hello = !opts.brief && SmallTalk.opener(shownAs || question, { lang });
   // Everyday questions are answered in well under a second (the fast lane): "let me check" only if it takes longer.
-  if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender); }, 900); }
+  if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender, bargeIn && conversation); }, 900); }
   if (hello) question = SmallTalk.withoutGreeting(question);
-  const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang, !!opts.fresh);
+  const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang, !!opts.fresh, { alt: opts.alt, prev: opts.prev });
   busy = false; setMic("idle");
-  if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending; pending = null; setTimeout(() => heardSomething(q), 50); } return null; }
+  if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending, more = pendingMore; pending = null; pendingMore = {}; setTimeout(() => heardSomething(q, more), 50); } return null; }
   if (res.error) { setState("Could not answer"); showError(res.error); if (conversation) endConversation(); return null; }
   const entry = { question: shownAs || question, asked: question, spec: res.spec, receipts: res.receipts || [], tools: res.tools || [], at: Date.now() };
   if (opts.quiet) return entry;
@@ -382,7 +401,7 @@ async function ask(question, shownAs, opts = {}) {
   await speech;
   finishSteps(); setState(SAY_IT[lang] || SAY_IT["en-IN"]);
   // Something said while Vaani was still working: answer it now.
-  if (pending) { const q = pending; pending = null; setTimeout(() => heardSomething(q), 50); return entry; }
+  if (pending) { const q = pending, more = pendingMore; pending = null; pendingMore = {}; setTimeout(() => heardSomething(q, more), 50); return entry; }
   // In a conversation, keep listening once Vaani has finished talking.
   if (conversation) setTimeout(() => { if (conversation && !busy && !listening) listen(true, true); }, 250);
   return entry;

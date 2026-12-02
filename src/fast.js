@@ -7,9 +7,10 @@ import { loadKey } from "./keys.js";
 import * as local from "./local.js";
 import { registerCertified } from "./certified.js";
 import { registerInsight } from "./insight.js";
+import pack from "./company.cjs";
 
 // ---------- words ----------
-const norm = (s) => ` ${String(s || "").toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{M}\p{N}&]+/gu, " ").replace(/\s+/g, " ").trim()} `;
+const norm = (s) => ` ${String(s || "").toLowerCase().replace(/(\p{L})(\d)/gu, "$1 $2").replace(/(\d)(\p{L})/gu, "$1 $2").replace(/[’']/g, "").replace(/[^\p{L}\p{M}\p{N}&]+/gu, " ").replace(/\s+/g, " ").trim()} `;
 const has = (q, re) => re.test(q);
 const W = (list) => new RegExp(` (?:${list})(?= )`, "u");
 
@@ -21,11 +22,11 @@ const DOING = W("how are we doing|how we doing|how is it going|how are things|wh
 const FORECAST = W("end|ends|ending|close|closes|closing|finish|land|forecast|projection|projected|expected|खत्म|ख़त्म|अंत|अनुमान");
 const TARGET = W("target|targets|टारगेट|लक्ष्य");
 const BUDGET = W("budget|budgets|बजट");
-const RANK = W("best|worst|fastest|slowest|top|bottom|rank|ranking|ranked|leading|lagging|highest|lowest|growing|सबसे");
+const RANK = W("best|worst|fastest|slowest|top|bottom|rank|ranking|ranked|leading|lagging|highest|lowest|growing|weakest|strongest|सबसे");
 const BRANCHW = W("branch|branches|ब्रांच|शाखा|शाखाएं|शाखाओं");
 const WORST = W("worst|slowest|bottom|lagging|lowest|weakest|poorest|declining|falling|सबसे खराब|सबसे कमजोर|सबसे धीमी");
 const TREND = W("trend|trends|month by month|monthly|every month|each month|ट्रेंड|हर महीने");
-const YESTERDAY = W("yesterday|कल");
+const YESTERDAY = W("yesterday|yesterdays|कल");
 const DEFINE = /^ (?:what is|whats|what are|who is|who are|meaning of|define|क्या है|मतलब)(?= )|मतलब|(?: what does .* mean )/u;
 const HOWIS = / how (?:is|are|was|were|s) .*(?:doing|going|performing|placed|faring)(?= )/u;
 const FOLLOW = /^ (?:and|now|only|just|what about|how about|same for|then|also|और|अब|सिर्फ|केवल)(?= )/u;
@@ -51,12 +52,12 @@ closing finish land forecast projection projected expected will shall should goi
 achieved achievement short gap away much many more budget budgets above below ahead behind plan best worst fastest slowest growing
 growth top bottom rank ranking ranked leading lagging highest lowest weakest poorest declining falling which who trend trends by
 every each monthly selling sold sale all india whole company everything everywhere things 7 seven 12 twelve doing were stand standing
-where get getting got or whole entire status update quick hows wheres also again same what's tell`.split(/\s+/).filter(Boolean));
+where get getting got or whole yesterdays over came come coming done made earned generated booked billed sell sells has have had remaining left daily balance performing strongest november october december january february march april may june july august september model models growth mein main ka ki ke aur dikhao dikhaiye batao bataiye pichle pichhle mahine mahino mahinon saal hai kaisa kaise kya sirf chhe chhah teen char paanch nau barah three four five six nine twelve entire status update quick hows wheres also again same what's tell`.split(/\s+/).filter(Boolean));
 const FILLER_HI = new Set(`कैसा कैसी कैसे है हैं था थी थे रहा रही रहे इस उस साल वर्ष महीने महीना माह का की के को में से पर पिछले पिछली मुकाबले तुलना
 बिक्री रेवेन्यू सेल्स सेल बिजनेस बिज़नेस कारोबार अब तक हमारा हमारी हमारे मेरा मेरी मेरे क्या बताओ बताइए बताओगे बताएं बताइये दिखाओ दिखाइए सिर्फ केवल
 और तिमाही हफ्ते हफ़्ते दिन दिनों सात कितना कितनी कितने पीस यूनिट मात्रा कल खत्म ख़त्म अंत अनुमान होगा होगी होगे टारगेट लक्ष्य बजट ऊपर नीचे आगे पीछे
 ब्रांच शाखा शाखाएं शाखाओं सबसे अच्छी अच्छा खराब कमजोर तेज़ तेज धीमी बढ़ रही बढ़ रहा ट्रेंड हर पूरी कंपनी कुल चल जरा ज़रा जी प्लीज़ ठीक ओके हम लोग
-दक्षिण साउथ उत्तर नॉर्थ पूर्व ईस्ट पश्चिम वेस्ट चाहिए रोज़ रोज प्रति हासिल पहुंचे पहुँचे ना न`.split(/\s+/).filter(Boolean));
+मॉडल ग्रोथ महीनों छह छः तीन चार पांच पाँच नौ बारह दक्षिण साउथ उत्तर नॉर्थ पूर्व ईस्ट पश्चिम वेस्ट चाहिए रोज़ रोज प्रति हासिल पहुंचे पहुँचे ना न`.split(/\s+/).filter(Boolean));
 
 // ---------- the company's names, from its copy ----------
 let NAMES = null;
@@ -69,6 +70,10 @@ function names() {
   for (const b of distinct("branch")) if (!/factory|warehouse|^so /i.test(b)) list.push({ kind: "branch", value: b, words: norm(b).trim() });
   for (const c of distinct("channel")) if (!/^others?$/i.test(c)) list.push({ kind: "channel", value: c, words: norm(c).trim() });
   for (const [w, v] of Object.entries(HI_REGIONS)) list.push({ kind: "region", value: v, words: w });
+  // The company's own Hindi spellings of its branch names (companies/<id>/names-hi.json), when it has them.
+  let hiNames = {}; try { hiNames = pack.json("names-hi.json"); } catch {}
+  const branches = new Set(list.filter((n) => n.kind === "branch").map((n) => n.value));
+  for (const [b, spellings] of Object.entries(hiNames)) if (branches.has(b)) for (const w of spellings) list.push({ kind: "branch", value: b, words: norm(w).trim() });
   list.sort((a, b) => b.words.length - a.words.length); // longest first, so "e comm b2b" wins over a shorter name inside it
   return (NAMES = { list });
 }
@@ -77,8 +82,10 @@ function names() {
 export function understand(question, last = null) {
   let q = norm(question);
   if (!q.trim() || has(q, WHY) || has(q, NOT_MINE)) return null;
+  // A sentence that stops on "this", "the", "last", "in"… was cut short; answering it would mean guessing the rest.
+  if (/ (?:this|that|these|the|a|an|last|next|past|in|of|for|to|and|or|by|from|with|between|than|ka|ki|ke|mein|का|की|के|में|पिछले) $/u.test(q)) return null;
   // "Last year" on its own asks about last year itself, which the tools do not answer as a period.
-  if (/ last year /.test(q) && !/ (?:compared|compare|vs|versus|against|than|on|over|with) last year /.test(q)) return null;
+  if (/ last year /.test(q) && !/ (?:compared|compare|vs|versus|against|than|on|over|with|to) last year /.test(q)) return null;
   const f = {};
   for (const n of names().list) {
     const re = new RegExp(` ${n.words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: (?:region|branch|channel|zone|side))?(?= )`, "u");
@@ -87,14 +94,23 @@ export function understand(question, last = null) {
   // Anything left that is not an everyday word is something the fast lane does not know.
   const left = q.trim().split(" ").filter((w) => w && !FILLER.has(w) && !FILLER_HI.has(w) && !/^\d{1,2}$/.test(w));
   if (left.length) return null;
-  const period = (PERIODS.find(([, re]) => has(q, re)) || [])[0];
+  // "last 6 months", "पिछले 6 महीने", "pichle chhe mahine": a month-by-month trend of that length.
+  const mm = q.match(/ (?:last|past|पिछले|pichle|pichhle) (\d{1,2}|three|four|five|six|nine|twelve|तीन|चार|पांच|पाँच|छह|छः|नौ|बारह|teen|char|paanch|chhe|chhah|nau|barah) (?:months|month|महीने|महीनों|mahine|mahino|mahinon)(?= )/u);
+  const WORDN = { three: 3, four: 4, five: 5, six: 6, nine: 9, twelve: 12, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "नौ": 9, "बारह": 12, teen: 3, char: 4, paanch: 5, chhe: 6, chhah: 6, nau: 9, barah: 12 };
+  const months = mm ? Math.min(19, Math.max(3, Number(mm[1]) || WORDN[mm[1]] || 0)) || null : null;
+  // A month by name means "this month" only when it is the month the data is in ("how will November close");
+  // any other month is a period the fast lane does not answer.
+  const named = MONTHS.en.find((m) => q.includes(` ${m.toLowerCase()} `));
+  let nameMonth = false;
+  if (named) { const asOf = local.localInfo()?.data_as_of; if (!asOf || monthOf(asOf, "en") !== named) return null; nameMonth = true; }
+  const period = months ? null : (PERIODS.find(([, re]) => has(q, re)) || [])[0] || (nameMonth ? "MTD" : undefined);
   if (has(q, DEFINE) && !period && ![SALESW, PIECES, TARGET, BUDGET, TREND, FORECAST].some((re) => has(q, re))) return null; // "what is ARD?"
   const measure = has(q, PIECES) ? "quantity" : null;
   const clear = has(q, ALL);
   let intent = null;
   if (has(q, BUDGET)) intent = "budget";
   else if (has(q, TARGET)) intent = "target";
-  else if (has(q, TREND)) intent = "trend";
+  else if (has(q, TREND) || months) intent = "trend";
   else if (has(q, BRANCHW) && has(q, RANK)) intent = "rank";
   else if (has(q, FORECAST) && (period === "MTD" || !period)) intent = "forecast";
   else if (has(q, YESTERDAY)) intent = "yesterday";
@@ -115,9 +131,10 @@ export function understand(question, last = null) {
     return { ...last, filters: lf, period: period || last.period, measure: measure || last.measure, followup: true };
   }
   if (!intent && (Object.keys(f).length || period) && !has(q, FORECAST)) intent = "summary"; // "Chennai this month"
+  if (intent === "summary" && (has(q, RANK) || has(q, WORST))) return null; // "the weakest branch": a ranking it did not understand
   if (!intent) return null;
   if (intent === "rank" && (f.branch || f.channel)) return null; // branches are ranked company-wide, or within a region
-  return { intent, filters: f, period: period || (intent === "budget" || intent === "trend" ? "YTD" : "MTD"), measure: measure || "revenue", worst: has(q, WORST) };
+  return { intent, filters: f, period: period || (intent === "budget" || intent === "trend" ? "YTD" : "MTD"), measure: measure || "revenue", worst: has(q, WORST), ...(months ? { months } : {}) };
 }
 
 // ---------- numbers for the ear and the eye ----------
@@ -319,21 +336,27 @@ async function rank(t, x, L) {
 
 async function trend(t, x, L) {
   const hi = L === "hi", isRev = x.measure === "revenue";
-  const r = await t("sales_trend", { measure: x.measure, months: 12, ...x.filters });
-  const ms = r.answer.months.filter((m) => m.same_month_last_year != null); if (ms.length < 3) return null;
+  const r = await t("sales_trend", { measure: x.measure, months: x.months || 12, ...x.filters });
+  const ms = r.answer.months.filter((m) => m.same_month_last_year != null).slice(-(x.months || 12)); if (ms.length < 3) return null;
   const val = (v) => (isRev ? Math.round(cr(v) * 100) / 100 : v), sayV = (v) => (isRev ? moneySay(v, hi) : piecesSay(v, hi));
   const best = ms.reduce((p, m) => (m.value > p.value ? m : p)), lastM = ms.at(-1), at = where(x.filters, L);
   const mn = (m) => MONTHS[L][Number(m.month.slice(5)) - 1];
   const g = lastM.growth_pct;
-  const say = hi ? `${at}इस साल सबसे अच्छा महीना ${mn(best)} रहा, करीब ${sayV(best.value)}। ${mn(lastM)} पिछले साल से लगभग ${pctNum(g)} प्रतिशत ${g >= 0 ? "ज़्यादा" : "कम"} है।`
+  const n = ms.length, up = ms.filter((m) => m.growth_pct > 0).length, span6 = x.months ? (hi ? `पिछले ${n} महीनों में` : `over the last ${n} months`) : (hi ? "इस साल" : "this year");
+  const total = ms.reduce((a, m) => a + m.value, 0), totalLy = ms.reduce((a, m) => a + m.same_month_last_year, 0), tg = totalLy ? Math.round((total / totalLy - 1) * 1000) / 10 : 0;
+  const say = x.months
+    ? (hi ? `${at}${span6} करीब ${sayV(total)}, पिछले साल से लगभग ${pctNum(tg)} प्रतिशत ${tg >= 0 ? "ज़्यादा" : "कम"}; ${n} में से ${up} महीने बढ़त में रहे। सबसे अच्छा महीना ${mn(best)} रहा।`
+      : cap(`${at}${span6} we did about ${sayV(total)}, ${tg >= 0 ? "up" : "down"} roughly ${pctNum(tg)} percent on last year, with ${up} of ${n} months growing. The best month was ${mn(best)}, at about ${sayV(best.value)}.`))
+    : hi ? `${at}इस साल सबसे अच्छा महीना ${mn(best)} रहा, करीब ${sayV(best.value)}। ${mn(lastM)} पिछले साल से लगभग ${pctNum(g)} प्रतिशत ${g >= 0 ? "ज़्यादा" : "कम"} है।`
     : cap(`${at}the best month this year was ${mn(best)}, at about ${sayV(best.value)}. ${mn(lastM)} is ${g >= 0 ? "up" : "down"} roughly ${pctNum(g)} percent on last year.`);
   return {
     say,
-    headline: `${isRev ? "Revenue" : "Pieces"} by month this year against last year`,
-    tiles: null,
+    headline: x.months ? `${at.replace(/^In (the )?/, "").replace(/, $/, " ")}${isRev ? "revenue" : "pieces"}, last ${n} months: ${isRev ? moneyShow(total) : piecesShow(total)}, ${tg > 0 ? "+" : ""}${IN(tg, 1)}%`.replace(/^./, (c) => c.toUpperCase()) : `${isRev ? "Revenue" : "Pieces"} by month this year against last year`,
+    tiles: x.months ? [{ label: `Last ${n} months`, value: isRev ? moneyShow(total) : piecesShow(total), change: pctShow(tg), tone: tone(tg) }, { label: "Months growing", value: `${up} of ${n}`, tone: up >= n / 2 ? "good" : "bad" }, { label: "Best month", value: `${short(best.month)} · ${isRev ? moneyShow(best.value) : piecesShow(best.value)}`, tone: "neutral" }] : null,
+    table: x.months ? { columns: ["Month", "This year", "Last year", "Growth"], rows: ms.map((m) => [short(m.month), isRev ? moneyShow(m.value) : piecesShow(m.value), isRev ? moneyShow(m.same_month_last_year) : piecesShow(m.same_month_last_year), `${m.growth_pct > 0 ? "+" : ""}${IN(m.growth_pct, 1)}%`]) } : null,
     chart: { type: "line", title: `${isRev ? "Revenue" : "Pieces"} by month`, unit: isRev ? "₹ Cr" : "pieces", labels: ms.map((m) => short(m.month)),
       series: [{ name: "This year", values: ms.map((m) => val(m.value)) }, { name: "Last year", values: ms.map((m) => val(m.same_month_last_year)) }] },
-    table: null, why: null, next_step: null,
+    why: x.months && n < x.months ? `Last year's figures in the morning copy start in April ${Number(ms[0].month.slice(0, 4)) - 1}, so ${n} of the ${x.months} months can be compared.` : null, next_step: null,
     followups: hi ? ["इस साल अब तक कैसा रहा?"] : ["How is revenue this year?", "Why was October so strong?"],
   };
 }
