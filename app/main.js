@@ -144,6 +144,13 @@ function hearing(send, lang) {
     line(m) {
       if (m.type !== "final" || !m.audio) return send(m);
       finalDone = (async () => {
+        // When Apple's words already make a clear everyday question for the fast lane, they are used at once:
+        // hearing it again with Whisper would only add half a second. Anything less certain goes to Whisper.
+        const person = PEOPLE[currentPerson];
+        if (person && (m.text || "").trim().split(/\s+/).length >= 3) {
+          const quick = await fastAsk(person, m.text, lang);
+          if (quick.spec && quick.intent?.explicit) { log("heard clearly", { apple: m.text }); fs.rm(m.audio, () => {}); const { audio: _a, ...rest } = m; return send(rest); }
+        }
         const t0 = Date.now(), w = await whisperHear(m.audio, lang, m.text || "");
         log("whisper", { ms: Date.now() - t0, apple: m.text, whisper: w });
         fs.rm(m.audio, () => {});
@@ -160,10 +167,11 @@ ipcMain.handle("listen:start", (e, lang, auto) => {
   if (!LANG_NAMES[lang]) lang = "en-IN";
   const send = (m) => { log("voice", m); if (!e.sender.isDestroyed()) e.sender.send("listen:event", m); };
   log("voice start", lang);
-  // Hands-free: a 1.8-second pause ends the sentence (3.3 seconds when it plainly is not finished, such as
-  // "tell me more about…"); 8 seconds of silence ends listening.
+  // Hands-free: a finished sentence is answered after a 1-second pause, like a person would (a word or two waits
+  // 2.3 seconds, and a sentence that stops on "about", "the", "ka"… waits 4.8); 8 seconds of silence ends listening.
+  // Someone who was only taking a breath is caught by the joining of words said after a pause (renderer.js).
   const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
-  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.8", "8"] : [lang]), ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
+  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.0", "8"] : [lang]), ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
   const hear = hearing(send, lang);
   readline.createInterface({ input: listener.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } hear.line(m); });
   listener.on("error", (err) => send({ type: "error", message: `The voice helper did not start: ${err.message}` }));
@@ -188,7 +196,7 @@ function startDuplex(e, lang) {
   if (!LANG_NAMES[lang]) lang = "en-IN";
   const send = (m) => { log("voice", m); if (!e.sender.isDestroyed()) e.sender.send("listen:event", m); };
   const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
-  const proc = spawn(HELPER, [lang, "--auto", "1.8", "8", "--duplex", ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
+  const proc = spawn(HELPER, [lang, "--auto", "1.0", "8", "--duplex", ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
   const d = duplex = { proc, waits: new Map(), barged: false, dead: false, said: "", hear: hearing(send, lang) };
   log("duplex start", lang);
   readline.createInterface({ input: proc.stdout }).on("line", (l) => {
@@ -280,12 +288,14 @@ function microsoftTTS(text, voice, file) {
   });
 }
 let lastElError = null;
+// How the ElevenLabs voice is spoken (Settings may later offer a choice; samples: VAANI_VOICE_SAMPLES below).
+const VOICE_FEEL = { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
 async function elevenTTS(text, v, file, key = elKey(), around = {}) {
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.id)}?output_format=mp3_44100_128`, {
       method: "POST", headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
       // previous_text / next_text keep the tone flowing when an answer is spoken in pieces.
-      body: JSON.stringify({ text, model_id: v.model, voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true },
+      body: JSON.stringify({ text, model_id: v.model, voice_settings: v.settings || VOICE_FEEL,
         ...(around.previous ? { previous_text: around.previous } : {}), ...(around.next ? { next_text: around.next } : {}) }),
       signal: AbortSignal.timeout(20000),
     });
@@ -431,6 +441,34 @@ ipcMain.handle("el:test", async (_e, { voiceId, model, lang }) => {
   const ok = await elevenTTS(text, { id: voiceId, model: model || "eleven_flash_v2_5" }, file, key);
   if (ok) { await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
   return { ok, error: ok ? null : (lastElError || "ElevenLabs could not speak with this voice.") };
+});
+
+// ---------- voice samples: VAANI_VOICE_SAMPLES=<folder> makes the same answer in several voice models and feels,
+// times each one, writes them as mp3 files and quits (for choosing the voice by ear; the key stays in the app).
+if (process.env.VAANI_VOICE_SAMPLES) app.whenReady().then(async () => {
+  const dir = process.env.VAANI_VOICE_SAMPLES, key = elKey(), s = readSettings();
+  fs.mkdirSync(dir, { recursive: true });
+  const out = [];
+  try {
+    const r = await fetch("https://api.elevenlabs.io/v1/models", { headers: { "xi-api-key": key } });
+    out.push({ models: r.ok ? (await r.json()).map((m) => m.model_id) : `models ${r.status}` });
+  } catch (e) { out.push({ models: e.message }); }
+  const en = "Revenue's up about twenty-seven percent this year, we're at just under two thousand five hundred crore. ARD's doing most of the heavy lifting.";
+  const hi = "इस साल रेवेन्यू करीब सत्ताईस प्रतिशत बढ़ा है, लगभग पच्चीस सौ करोड़। सबसे बड़ा हाथ ARD का रहा।";
+  const calm = { stability: 0.55, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true, speed: 1.05 };
+  const lively = { stability: 0.3, similarity_boost: 0.8, style: 0.5, use_speaker_boost: true, speed: 1.08 };
+  const variants = [["A-now", "eleven_multilingual_v2", VOICE_FEEL], ["B-calm-quicker", "eleven_multilingual_v2", calm], ["C-lively", "eleven_multilingual_v2", lively],
+    ["D-turbo", "eleven_turbo_v2_5", VOICE_FEEL], ["E-flash", "eleven_flash_v2_5", VOICE_FEEL], ["F-v3", "eleven_v3", { stability: 0.5, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true }]];
+  for (const [gender, id] of Object.entries(s.el || {}).filter(([g]) => ["male", "female"].includes(g))) {
+    for (const [name, model, settings] of variants) for (const [lang, text] of [["en", en], ["hi", hi]]) {
+      if (lang === "hi" && !["A-now", "D-turbo", "E-flash", "F-v3"].includes(name)) continue;
+      const file = path.join(dir, `${gender}-${name}-${lang}.mp3`), t0 = Date.now();
+      const ok = await elevenTTS(text, { id, model, settings }, file, key);
+      out.push({ file: path.basename(file), ok, ms: Date.now() - t0, error: ok ? null : lastElError });
+    }
+  }
+  fs.writeFileSync(path.join(dir, "timings.json"), JSON.stringify(out, null, 1));
+  app.exit(0);
 });
 
 // ---------- Voice to Tick: where tasks live. Vaani signs in like the Voice to Tick app and keeps the token encrypted ----------
@@ -900,7 +938,8 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
   if (person && res && !res.error) { const l = lastFromTools(res.tools); if (l) fastLast.set(person.key, l); else fastLast.delete(person.key); }
   return res;
 });
-ipcMain.handle("brain:warm", (_e, personId) => { warmFor(personId); tidyModel(); return true; }); // the tidy-up model warms up too
+let currentPerson = null; // who is signed in on the screen
+ipcMain.handle("brain:warm", (_e, personId) => { currentPerson = personId; warmFor(personId); tidyModel(); return true; }); // the tidy-up model warms up too
 // The morning brief is the most asked question and takes the brain about twenty seconds, so it is prepared quietly
 // in its own session when the person signs in (once per person, language and day of data) and is ready on tap.
 const briefs = new Map();

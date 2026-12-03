@@ -109,8 +109,8 @@ let unfinished: Set<String> = ["about", "of", "the", "for", "to", "and", "or", "
 func pauseFor(_ text: String) -> Double {
   let words = text.lowercased().split(whereSeparator: { $0 == " " || $0 == "," || $0 == "." || $0 == "?" })
   guard let last = words.last else { return pauseSec }
-  if unfinished.contains(String(last)) { return pauseSec + 3.0 } // mid-sentence: people stop here to think of a name or a period
-  return words.count <= 2 ? pauseSec + 1.5 : pauseSec
+  if unfinished.contains(String(last)) { return pauseSec + 3.8 } // mid-sentence: people stop here to think of a name or a period
+  return words.count <= 2 ? pauseSec + 1.3 : pauseSec // a word or two ("good morning") is often followed by the question
 }
 
 func finish() {
@@ -293,7 +293,7 @@ func start() {
       if stopping || finished || !inTurn { return }
       let now = Date()
       voiceLock.lock(); let quietFor = now.timeIntervalSince(lastVoice); voiceLock.unlock()
-      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) && quietFor > 1.0 { stop() }
+      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) && quietFor > 0.8 { stop() }
       else if lastText.isEmpty && now.timeIntervalSince(startedAt) > noSpeechSec { stop() }
     }
   }

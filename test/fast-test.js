@@ -31,6 +31,8 @@ check("“Jaipur branch mein pichle 6 mahine ki sales aur growth dikhao” (Hind
 check("“Show Jaipur sales for the last 6 months” is a 6-month trend", u("Show Jaipur sales for the last 6 months")?.months === 6);
 check("“why did Jaipur grow in the last 6 months” goes to the model", u("why did Jaipur grow in the last 6 months") === null);
 check("A sentence cut short (“How is revenue doing in the South, this”) is never answered instantly", u("How is revenue doing in the South, this") === null && u("show me sales for the last") === null);
+check("A period word that was not understood (“South Quarter”) is never answered with a default period", u("How is revenue doing in the South Quarter") === null && u("revenue for the month") === null);
+check("“compared with last year” and “per day” do not count as unclear periods", !!u("How is revenue this year compared with last year?") && !!u("How much do I need per day to hit this month's target?"));
 const r = await answer({ key: "owner", question: "How is revenue doing this year compared with last year?", lang: "en-IN" });
 check("A fast answer comes back in under a second with a spoken line, tiles and a receipt", r.spec && r.ms < 1000 && r.spec.say && r.spec.tiles.length && r.receipts.length, r.miss || `${r.ms} ms`);
 check("The spoken line is short (at most 45 words) and uses words, not symbols", r.spec && r.spec.say.split(/\s+/).length <= 45 && !/[₹%]/.test(r.spec.say), r.spec?.say);

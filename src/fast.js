@@ -33,10 +33,10 @@ const FOLLOW = /^ (?:and|now|only|just|what about|how about|same for|then|also|�
 const ALL = W("overall|all india|whole company|total company|everything|everywhere|पूरी कंपनी|कुल");
 
 const PERIODS = [
-  ["WEEK", W("last 7 days|last seven days|past 7 days|past seven days|this week|last week|past week|7 days|seven days|पिछले 7 दिन|पिछले सात दिन|पिछले 7 दिनों|पिछले सात दिनों|इस हफ्ते|इस हफ़्ते|पिछले हफ्ते|पिछले हफ़्ते")],
-  ["MTD", W("this month|month so far|mtd|current month|month to date|इस महीने|इस माह|महीने")],
-  ["QTD", W("this quarter|quarter so far|qtd|current quarter|इस तिमाही|तिमाही")],
-  ["YTD", W("this year|year so far|ytd|financial year|this fy|fy so far|year to date|so far this year|इस साल|इस वर्ष|साल")],
+  ["WEEK", W("is hafte|pichle hafte|last 7 days|last seven days|past 7 days|past seven days|this week|last week|past week|7 days|seven days|पिछले 7 दिन|पिछले सात दिन|पिछले 7 दिनों|पिछले सात दिनों|इस हफ्ते|इस हफ़्ते|पिछले हफ्ते|पिछले हफ़्ते")],
+  ["MTD", W("this month|this months|month so far|mtd|current month|month to date|is month|is mahine|is maheene|इस महीने|इस माह|महीने")],
+  ["QTD", W("this quarter|this quarters|quarter so far|qtd|current quarter|is quarter|is timahi|इस तिमाही|तिमाही")],
+  ["YTD", W("this year|this years|year so far|ytd|financial year|this fy|fy so far|year to date|so far this year|is saal|is sal|is year|इस साल|इस वर्ष|साल")],
 ];
 const HI_REGIONS = { "दक्षिण": "South", "साउथ": "South", "उत्तर": "North", "नॉर्थ": "North", "पूर्व": "East", "ईस्ट": "East", "पश्चिम": "West", "वेस्ट": "West" };
 
@@ -104,6 +104,9 @@ export function understand(question, last = null) {
   let nameMonth = false;
   if (named) { const asOf = local.localInfo()?.data_as_of; if (!asOf || monthOf(asOf, "en") !== named) return null; nameMonth = true; }
   const period = months ? null : (PERIODS.find(([, re]) => has(q, re)) || [])[0] || (nameMonth ? "MTD" : undefined);
+  // A period word that was not understood ("South quarter", "the month") must not fall back to a default period.
+  const loose = q.replace(/ (?:compared|compare|vs|versus|against|than|on|over|with|to) last year /g, " ").replace(/ per day /g, " ");
+  if (!period && !months && / (?:months?|quarters?|weeks?|years?|days?|महीने|महीना|साल|हफ्ते|हफ़्ते|तिमाही|mahine|saal|hafte) /u.test(loose) && !has(q, FORECAST)) return null;
   if (has(q, DEFINE) && !period && ![SALESW, PIECES, TARGET, BUDGET, TREND, FORECAST].some((re) => has(q, re))) return null; // "what is ARD?"
   const measure = has(q, PIECES) ? "quantity" : null;
   const clear = has(q, ALL);
@@ -134,17 +137,29 @@ export function understand(question, last = null) {
   if (intent === "summary" && (has(q, RANK) || has(q, WORST))) return null; // "the weakest branch": a ranking it did not understand
   if (!intent) return null;
   if (intent === "rank" && (f.branch || f.channel)) return null; // branches are ranked company-wide, or within a region
-  return { intent, filters: f, period: period || (intent === "budget" || intent === "trend" ? "YTD" : "MTD"), measure: measure || "revenue", worst: has(q, WORST), ...(months ? { months } : {}) };
+  return { intent, filters: f, period: period || (intent === "budget" || intent === "trend" ? "YTD" : "MTD"), measure: measure || "revenue", worst: has(q, WORST), ...(months ? { months } : {}),
+    explicit: !!(period || months) || intent === "yesterday" || intent === "forecast" }; // the period came from the words themselves
 }
 
 // ---------- numbers for the ear and the eye ----------
 const IN = (v, d = 0) => Number(v).toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: d });
 const cr = (r) => Number(r) / 1e7;
+// Money as a person says it: rounded to a friendly figure, with "just under" or "just over" when that is closer to
+// the truth ("just under 2,500 crore" for 2,483). The exact figure is on the screen.
 function moneySay(r, hi) {
   const c = Math.abs(cr(r)); const u = hi ? ["करोड़", "लाख"] : ["crore", "lakh"];
-  if (c >= 10) return `${IN(Math.round(c))} ${u[0]}`;
-  if (c >= 1) return `${IN(c, 1).replace(/\.0$/, "")} ${u[0]}`;
-  return `${IN(Math.max(1, Math.round(c * 100)))} ${u[1]}`;
+  if (c < 1) return `${IN(Math.max(1, Math.round(c * 100)))} ${u[1]}`;
+  if (c < 10) return `${IN(c, 1).replace(/\.0$/, "")} ${u[0]}`;
+  const step = c >= 1000 ? 50 : c >= 100 ? 10 : 1, near = Math.round(c / step) * step, off = (c - near) / near;
+  if (hi || step === 1) return `${IN(near)} ${u[0]}`;
+  if (Math.abs(off) < 0.004) return `about ${IN(near)} ${u[0]}`;
+  return `${off < 0 ? "just under" : "just over"} ${IN(near)} ${u[0]}`;
+}
+// How big a change sounds: "up a strong 27 percent", "up about 9 percent", "down slightly, about 2 percent".
+function moveWords(g) {
+  const p = pctNum(g), a = Math.abs(g);
+  if (g >= 0) return a >= 20 ? `up a strong ${p} percent` : a < 3 ? `up slightly, about ${p} percent` : `up about ${p} percent`;
+  return a >= 15 ? `down sharply, about ${p} percent` : a < 3 ? `down slightly, about ${p} percent` : `down about ${p} percent`;
 }
 const moneyShow = (r) => (Math.abs(cr(r)) >= 1 ? `₹${IN(cr(r), 2)} Cr` : `₹${IN(Number(r) / 1e5, 1)} L`);
 function piecesSay(n, hi) {
@@ -207,13 +222,14 @@ async function summary(t, x, L) {
   } else {
     const up = g >= 0 ? "up" : "down";
     const lead = isRev
-      ? pick([`${at ? at + "revenue" : "Revenue"} is ${up} about ${pctNum(g)} percent ${w}, at roughly ${val}.`,
-        `${at ? at + "we're" : "We're"} at about ${val} ${w}, ${up} roughly ${pctNum(g)} percent on last year.`])
-      : `${at ? at + "we" : "We"} sold about ${val} ${w}, ${up} roughly ${pctNum(g)} percent on last year.`;
+      ? pick([`${at ? at + "revenue's" : "Revenue's"} ${moveWords(g)} ${w}, at ${val}.`,
+        `${at ? at + "we're" : "We're"} at ${val} ${w}, ${moveWords(g)} on last year.`,
+        `${w.charAt(0).toUpperCase() + w.slice(1)}${at ? ` ${at.replace(/^In /, "in ").replace(/, $/, "")}` : ""}, revenue's at ${val}, ${moveWords(g)}.`])
+      : `${at ? at + "we" : "We"} sold ${val} ${w}, ${moveWords(g)} on last year.`;
     say = cap(lead.trim());
     if (top && sameSign) say += top.change >= 0
-      ? pick([` ${top[dim]} did most of the lifting, adding about ${moveSay}.`, ` The biggest push came from ${top[dim]}, up about ${moveSay}.`])
-      : pick([` The biggest drag was ${top[dim]}, down about ${moveSay}.`, ` Most of the drop came from ${top[dim]}, down about ${moveSay}.`]);
+      ? pick([` ${top[dim]}'s doing most of the heavy lifting, adding ${moveSay}.`, ` The biggest push came from ${top[dim]}, up ${moveSay}.`, ` Most of that came from ${top[dim]}, ${moveSay} more than last year.`])
+      : pick([` The biggest drag was ${top[dim]}, down ${moveSay}.`, ` Most of the drop came from ${top[dim]}, ${moveSay} less than last year.`]);
   }
   const causes = (m?.answer.biggest_causes || []).slice(0, 6);
   const unit = isRev ? "₹ Cr" : "pieces", conv = (v) => (isRev ? Math.round(cr(v) * 100) / 100 : v);
@@ -420,6 +436,7 @@ export async function answer({ key, question, lang = "en-IN", last = null, allow
     const spec = await MAKERS[x.intent](t, x, L);
     if (!spec) return { miss: "nothing to say" };
     if (L === "hi") spec.headline = spec.say.split("।")[0] + "।";
+    spec.say = spec.say.replace(/\b(?:about|roughly|around|nearly) (just under|just over|about) /g, "$1 ").replace(/\s+/g, " ").trim();
     return { spec, receipts, tools: trace, intent: x, ms: Date.now() - t0 };
   } catch (e) { return { miss: e.blocked ? "blocked" : "error", error: String(e.message || e).slice(0, 300) }; }
 }
