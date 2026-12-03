@@ -76,6 +76,8 @@ export async function dataAsOf() {
 
 /** Like-for-like windows: a day, the last 7 days, or month, quarter or year so far. FY starts 1 April. End dates are exclusive. */
 export async function windows(period, asOfArg, fromArg) {
+  // A range that is too long or back to front is refused before the database is asked.
+  if (fromArg) windowsFrom(period, asOfArg || new Date().toISOString().slice(0, 10), "9999-12-31", fromArg);
   return windowsFrom(period, asOfArg, await dataAsOf(), fromArg);
 }
 /** The same windows, worked out from a known latest date (used by the local copy, with no database call). */

@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { audited } from "./audit.js";
+import { registerDemoBoard } from "./demo-board.js";
 
 const URL_ = () => (process.env.VTT_URL || "").replace(/\/$/, "");
 const TOKEN = () => process.env.VTT_TOKEN || "";
@@ -78,6 +79,7 @@ export async function pushTask(cfg, who, { title, owner_id, due, detail }) {
 const notReady = () => { throw new Error("Voice to Tick is not connected. Sign in to Voice to Tick under Vaani's Settings."); };
 
 export function registerTasks(server, key) {
+  if (process.env.VAANI_TASKS === "demo") return registerDemoBoard(server, key); // the demo board, with the made-up organisation
   const tool = (name, def, fn) => server.registerTool(name, def, audited(key, name, async (args) => { if (!tasksConfigured()) notReady(); return fn(args); }));
 
   tool("find_people", {

@@ -1,0 +1,27 @@
+[
+  { "name": "Sales review (English)", "lines": [
+      "Good morning everyone, let's start the sales review.",
+      "Jaipur is down almost twenty percent this month, the dealers have stopped ordering.",
+      "Can someone check why the Jaipur dealers stopped ordering and report back by Friday?",
+      "Also Moonstone Ventures still hasn't paid their outstanding, that needs a follow up.",
+      "And the South is behind target, Priya should send a recovery plan next week.",
+      "Flipkart sales were good though, nothing to do there.",
+      "One more thing, mixer grinders are out of stock in Bangalore and dealers are complaining."],
+    "expect": ["bm-jaipur", "ar", "rh-south", "plan"] },
+  { "name": "Operations (Hinglish)", "lines": [
+      "Chalo next point, Jaipur showroom mein installation complaints badh rahe hain.",
+      "Haan, customers bol rahe hain technician time pe nahi aata.",
+      "Isko service team ko dena padega, jaldi.",
+      "Pune ke dealers ko dispatch late ho raha hai, warehouse se baat karo.",
+      "Aur dashboard mein tables full year se compare ho rahe hain, usko theek karwana hai.",
+      "Theek hai, aur kuch nahi."],
+    "expect": ["sv-north", "wh", "bi"] },
+  { "name": "Mixed, with chatter", "lines": [
+      "Last month was great, the festive season really helped.",
+      "We should decide the budget for next year's Diwali scheme.",
+      "Kerala numbers look fine, nothing to do there.",
+      "Somebody needs to visit the two quiet dealers in Chennai this week.",
+      "And the duplicate customer names in SAP are messing up the top ten list, please get that fixed.",
+      "That's all, thanks everyone."],
+    "expect": ["hmk", "se-chennai", "mdm"] }
+]

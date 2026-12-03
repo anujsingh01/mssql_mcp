@@ -23,7 +23,7 @@ if (PACK.id === "ttk-prestige") for (const f of fs.readdirSync(app.getPath("user
   try { if (!fs.existsSync(path.join(CO_DIR, f))) fs.renameSync(path.join(app.getPath("userData"), f), path.join(CO_DIR, f)); } catch {}
 }
 const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual", "customer_history", "daily_sales"];
-const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task",
+const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task", "check_late_tasks", "org_chart", "suggest_owner",
   "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
 const BUILTINS_OFF = "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite,MultiEdit";
 const LANG_NAMES = { "en-IN": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "te-IN": "Telugu", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati" };
@@ -845,6 +845,15 @@ app.on("before-quit", () => { try { fastProc?.kill("SIGTERM"); } catch {} });
 // small model (in its own warm session, no tools, no data) rewrites it into one clean question, using both
 // listeners' versions and any unfinished earlier words. The fast lane then tries the clean question. It runs at the
 // same time as the brain, never instead of it, so a question it cannot help with is no slower than before.
+// The demo task board (Settings: demoBoard), with the made-up organisation; demo emails only to demoMailTo.
+const demoEnv = () => { const s = readSettings(); return s.demoBoard ? { VAANI_TASKS: "demo", VAANI_DEMO_MAILTO: s.demoMailTo || "" } : {}; };
+function lateCheckNow() {
+  if (!readSettings().demoBoard) return;
+  const p = spawn(CFG.node, [path.join(path.dirname(CFG.server), "../scripts/late-check.js")], { env: { ...process.env, VAANI_COMPANY: PACK.id, ...demoEnv() } });
+  let out = ""; p.stdout.on("data", (d) => { out += d; }); p.on("close", () => log("late check", out.trim()));
+}
+if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST) app.whenReady().then(() => { setTimeout(lateCheckNow, 30000); setInterval(lateCheckNow, 3 * 3600 * 1000).unref?.(); });
+
 const TIDY_RULES = `You turn what a person said to a business voice assistant into one clean English question. The words come from speech recognition and may be broken, mixed Hindi and English, in Hindi script, or Hindi written in English letters. Keep every detail they gave (place, branch, region, channel, customer, product, person, period, measure) and add nothing. If two versions of the words are given, use both to work out what was said. If earlier words are given and the new words finish that sentence, join them; if the new words are a new question, use only the new words. Use plain words where they fit: revenue, sales, pieces, target, budget, this month, this quarter, this year, last 7 days, last N months, yesterday, branch, region, channel. Each message is independent of earlier ones. Reply with only the question.`;
 class Tidy {
   constructor() { this.turns = 0; this.start(); }
@@ -976,7 +985,7 @@ function sessionArgs(person, lang) {
   fs.mkdirSync(work, { recursive: true });
   const mcpFile = path.join(work, `mcp-${person.key}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
-    command: CFG.node, args: [CFG.server], env: { VAANI_COMPANY: PACK.id, MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
+    command: CFG.node, args: [CFG.server], env: { VAANI_COMPANY: PACK.id, MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180", ...demoEnv() } } } }));
   const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
   const tools = [...(own || person.tools || CERTIFIED), ...TASK_TOOLS].map((t) => `mcp__prestige__${t}`).join(",");
   return { work, args: ["--system-prompt", rules(person, lang), "--disallowedTools", BUILTINS_OFF, "--mcp-config", mcpFile, "--strict-mcp-config",
@@ -1075,7 +1084,7 @@ class Brain {
       else {
         const text = String(m.result || "").trim();
         // A plain sentence instead of the usual shape (small talk, a half-heard question) is still an answer: say it.
-        const spec = parseJson(text) || (text ? { say: text, headline: text } : null);
+        const spec = parseJson(text) || proseSpec(text);
         cur.resolve(spec ? { spec, receipts: cur.receipts, tools: cur.tools.map(({ id, ...t }) => t), ms } : { error: "No answer came back. Ask again.", raw: m.result });
       }
       this.pump();
@@ -1101,7 +1110,7 @@ class OwnBrain {
       // Qwen 3's "thinking" is switched off: it adds many seconds, and the tools already do the hard work.
       const provider = openAiCompatible({ baseUrl: own.url, model: own.model, apiKey: ownKey() || "none", timeoutMs: 120000, extraBody: { chat_template_kwargs: { enable_thinking: false } } });
       return createAgent({ keyId: p.key, provider, system: rules(p, null), node: CFG.node, allowedTools: [...(mine || p.tools || CERTIFIED), ...TASK_TOOLS],
-        env: { VAANI_COMPANY: PACK.id, MSSQL_QUERY_TIMEOUT_SECONDS: "180", ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}) } });
+        env: { VAANI_COMPANY: PACK.id, MSSQL_QUERY_TIMEOUT_SECONDS: "180", ...(v ? { VTT_URL: v.url, VTT_TOKEN: v.token } : {}), ...demoEnv() } });
     })();
     this.ready.catch((e) => { log("own brain failed to start", e.message); this.dead = true; });
     log("own brain started", { person: personId, url: own.url, model: own.model });
@@ -1118,7 +1127,7 @@ class OwnBrain {
       const receipts = [];
       for (const t of r.trace) { progress({ stage: "draw" }); if (t.receipt) { const { rules: _r, ...x } = t.receipt; receipts.push(x); } }
       const text = String(r.text || "").trim();
-      const spec = parseJson(text) || (text ? { say: text, headline: text } : null);
+      const spec = parseJson(text) || proseSpec(text);
       return spec ? { spec, receipts, tools: r.trace.map((t) => ({ name: t.name, input: t.args, result: String(t.result || "").slice(0, 4000) })), ms: r.ms } : { error: "No answer came back. Ask again." };
     });
     const out = await Promise.race([work, cancelled]); this.current = null; return out;
@@ -1256,7 +1265,7 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
   fs.mkdirSync(work, { recursive: true });
   const mcpFile = path.join(work, `mcp-${person.key}.json`);
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { prestige: {
-    command: CFG.node, args: [CFG.server], env: { VAANI_COMPANY: PACK.id, MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180" } } } }));
+    command: CFG.node, args: [CFG.server], env: { VAANI_COMPANY: PACK.id, MSSQL_KEY: person.key, MSSQL_QUERY_TIMEOUT_SECONDS: "180", ...demoEnv() } } } }));
   const own = person.key === "owner" ? [...CERTIFIED, "stock_summary", "stock_cover", "internal_transfers", "service_scorecard", "watchdog"] : null;
   const tools = [...(own || person.tools || CERTIFIED), ...TASK_TOOLS].map((t) => `mcp__prestige__${t}`).join(",");
   const past = (history || []).slice(-6).map((t) => `${t.role === "user" ? "Earlier question" : "Your earlier answer"}: ${t.content}`).join("\n");
@@ -1291,7 +1300,7 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
     log("ask done", { code, signal, ok: finalText != null && !isError, stderr: stderr.slice(0, 500), text: (finalText || "").slice(0, 300) });
     if (signal) return resolve({ cancelled: true });
     if (finalText == null || isError) return resolve({ error: friendly(stderr || finalText || `Claude Code stopped (code ${code}).`) });
-    const spec = parseJson(finalText) || (String(finalText).trim() ? { say: String(finalText).trim(), headline: String(finalText).trim() } : null);
+    const spec = parseJson(finalText) || proseSpec(finalText);
     if (!spec) return resolve({ error: "No answer came back. Ask again.", raw: finalText });
     resolve({ spec, receipts });
   });
@@ -1344,6 +1353,16 @@ function parseJson(t) {
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
   return null;
+}
+// A plain-text reply instead of the usual shape is still an answer: its first paragraph is said and is the headline,
+// a "Next step:" line goes to the next step, and markdown marks (**, #, -) are taken out so they are not read aloud.
+function proseSpec(t) {
+  const text = String(t || "").trim(); if (!text) return null;
+  const clean = (x) => x.replace(/\*\*|__|`/g, "").replace(/^\s*(#+|[-*•])\s*/gm, "").trim();
+  const next = text.match(/\*{0,2}(?:next step|do next)\*{0,2}\s*:\s*\*{0,2}([^\n]+)/i);
+  const body = clean(text.replace(next ? next[0] : "", "")).split(/\n\s*\n/).map((x) => x.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+  const say = body[0] || clean(text);
+  return { say, headline: say.split(/(?<=[.!?।])\s/)[0], ...(next ? { next_step: clean(next[1]) } : {}), ...(body.length > 1 ? { why: body.slice(1).join(" ") } : {}) };
 }
 function friendly(t) {
   if (/log ?in|auth|credential/i.test(t)) return "Vaani's AI has been signed out on this Mac (the sign-in expires from time to time). Quick questions like revenue, target and branch ranking still work. To fix it, open Terminal, type: claude auth login, and sign in in the browser.";

@@ -362,3 +362,6 @@ details.receipt{border-color:var(--line);background:var(--soft)}
 .tagline{font-family:var(--display);font-weight:600;font-size:22px;color:var(--wordmark)}.tagline b{color:#ff6a13;font-weight:600}
 .biglogo .arc{width:300px;height:12px;margin-top:-2px}
 .who button{border:0;box-shadow:var(--shadow)}.who button:hover{box-shadow:0 0 0 2px var(--accent-soft),var(--shadow)}
+
+/* meeting mode: what people said (noted, not asked) */
+.notes li.heard span:last-child { color: var(--muted); }

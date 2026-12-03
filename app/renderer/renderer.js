@@ -192,13 +192,25 @@ $("meetbtn").onclick = () => {
   $("notes").hidden = !meeting;
   if (chart) chart.resize();
 };
+// In meeting mode Vaani listens to the whole discussion: what people say goes into the meeting notes and is not
+// answered. Vaani answers only when called by name ("Vaani, what are the actions?"), and then the brain also gets
+// what was said so far, so it can pick out the actions and suggest who should do each one.
+const WAKE = /^\s*(hey\s+|ok(ay)?\s+|hi\s+|so\s+)?(vaani|vani|wani|bani|vanee|वाणी|वानी|वाणि)\b[\s,.:!?-]*/i;
+const meetingLog = [];
+function meetingHeard(text) {
+  meetingLog.push({ at: new Date(), text });
+  const li = el("li", "heard"); li.append(el("span", "nt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), el("span", "", text));
+  $("noteslist").append(li); li.scrollIntoView?.({ block: "nearest" });
+  setState(lang === "hi-IN" ? "नोट कर लिया…" : "Noted. Say “Vaani, …” to ask me.");
+}
 function addNote(entry) {
   notes.push({ at: new Date(), who: person.label, q: entry.question, a: entry.spec.headline || "" });
   const li = el("li"); li.append(el("span", "nt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), el("b", "", entry.question), el("span", "", entry.spec.headline || ""));
   $("noteslist").append(li);
 }
 $("copynotes").onclick = async () => {
-  const text = notes.map((n) => `${n.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}  Q: ${n.q}\n       A: ${n.a}`).join("\n\n");
+  const text = [...meetingLog.map((m) => ({ at: m.at, line: `${m.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}  ${m.text}` })),
+    ...notes.map((n) => ({ at: n.at, line: `${n.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}  Q: ${n.q}\n       A: ${n.a}` }))].sort((a, b) => a.at - b.at).map((x) => x.line).join("\n\n");
   try { await navigator.clipboard.writeText(`Meeting notes (Vaani, ${new Date().toLocaleDateString()})\n\n${text}`); toast("Notes copied. Paste them into Teams, email or Word."); }
   catch { toast("Could not copy the notes."); }
 };
@@ -280,6 +292,7 @@ window.vaani.onListen((m) => {
     if (!said) {
       if (conversation && (raw || talking || busy)) { if (!talking && !busy) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 200); return; } // only heard itself: keep listening
       setMic(busy ? "working" : "idle");
+      if (conversation && meeting) { setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 150); return; } // a meeting has silences: keep listening
       if (conversation) endConversation("Tap the microphone to talk again."); else if (!busy) setState(SAY_IT[lang] || SAY_IT["en-IN"]);
       return;
     }
@@ -322,12 +335,18 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => { if (e.code === "Space" && spaceDown) { e.preventDefault(); spaceDown = false; stopListening(); } });
 
-$("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("typedbox").value.trim(); if (!v) return; $("typedbox").value = ""; interrupt(); endConversation(); showTranscript(v, ""); if (busy) { pending = v; return; } heardSomething(v); });
+$("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("typedbox").value.trim(); if (!v) return; $("typedbox").value = ""; interrupt(); endConversation(); showTranscript(v, ""); if (busy) { pending = v; return; } heardSomething(v, { typed: true }); });
 /** What the person said or typed: an answer to a Voice to Tick question being read out (needs.js), else a question. */
 // A question about something on the Today screen ("tell me more about Moonstone", "the first one") carries that
 // finding along, so Vaani knows exactly what is meant (today.js).
 // Greetings and social talk ("good morning", "how are you?") get a reply at once, like a person (smalltalk.js).
 function heardSomething(text, more = {}) {
+  if (meeting && !more.typed && !more.prev && !WAKE.test(text)) { // talk between people in the meeting: note it, keep listening
+    meetingHeard(text);
+    if (conversation) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 150);
+    return;
+  }
+  if (meeting) text = text.replace(WAKE, "").trim() || text;
   needsHeard(text).then((done) => {
     if (done) return;
     const st = !more.prev && SmallTalk.reply(text, { lang, after: lastSmall });
@@ -386,7 +405,9 @@ async function ask(question, shownAs, opts = {}) {
   // Everyday questions are answered in well under a second (the fast lane): "let me check" only if it takes longer.
   if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender, bargeIn && conversation); }, 900); }
   if (hello) question = SmallTalk.withoutGreeting(question);
-  const res = await window.vaani.ask(person.id, question, opts.fresh ? [] : turns, lang, !!opts.fresh, { alt: opts.alt, prev: opts.prev });
+  // In a meeting the brain also gets what people said so far (the last 80 lines), to find actions and owners.
+  const said = meeting && !opts.fresh && meetingLog.length ? `\n[Meeting so far, what people said in order (speakers unknown):\n${meetingLog.slice(-80).map((m) => `- ${m.text}`).join("\n")}\n]` : "";
+  const res = await window.vaani.ask(person.id, question + said, opts.fresh ? [] : turns, lang, !!opts.fresh, { alt: opts.alt, prev: opts.prev });
   busy = false; setMic("idle");
   if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending, more = pendingMore; pending = null; pendingMore = {}; setTimeout(() => heardSomething(q, more), 50); } return null; }
   if (res.error) { setState("Could not answer"); showError(res.error); if (conversation) endConversation(); return null; }

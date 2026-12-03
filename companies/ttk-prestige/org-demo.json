@@ -1,0 +1,702 @@
+{
+  "_about": "A MADE-UP organisation for demos and tests: the names are invented and are not TTK employees. Each person has a department, a manager (reports_to), the branches, regions or channels they cover, and what they handle. Replace with the real HR list later. Used by src/org.js.",
+  "demo": true,
+  "people": [
+    {
+      "id": "md",
+      "name": "Anand Krishnan",
+      "title": "Managing Director",
+      "dept": "leadership",
+      "reports_to": null,
+      "level": 1,
+      "vaani_key": "owner",
+      "handles": [
+        "company decisions",
+        "strategy"
+      ]
+    },
+    {
+      "id": "hos",
+      "name": "Arjun Mehta",
+      "title": "Head of Sales",
+      "dept": "sales",
+      "reports_to": "md",
+      "level": 2,
+      "vaani_key": "sales-head",
+      "handles": [
+        "sales plan",
+        "targets",
+        "pricing decisions",
+        "all regions"
+      ]
+    },
+    {
+      "id": "rh-south",
+      "name": "Priya Nair",
+      "title": "South region head",
+      "dept": "sales",
+      "reports_to": "hos",
+      "level": 3,
+      "vaani_key": "region-south",
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "south region",
+        "region targets",
+        "branch performance"
+      ]
+    },
+    {
+      "id": "rh-north",
+      "name": "Rohit Sharma",
+      "title": "North region head",
+      "dept": "sales",
+      "reports_to": "hos",
+      "level": 3,
+      "regions": [
+        "North"
+      ],
+      "handles": [
+        "north region",
+        "region targets",
+        "branch performance"
+      ]
+    },
+    {
+      "id": "rh-east",
+      "name": "Sourav Das",
+      "title": "East region head",
+      "dept": "sales",
+      "reports_to": "hos",
+      "level": 3,
+      "regions": [
+        "East"
+      ],
+      "handles": [
+        "east region",
+        "region targets",
+        "branch performance"
+      ]
+    },
+    {
+      "id": "rh-west",
+      "name": "Kavita Joshi",
+      "title": "West region head",
+      "dept": "sales",
+      "reports_to": "hos",
+      "level": 3,
+      "regions": [
+        "West"
+      ],
+      "handles": [
+        "west region",
+        "region targets",
+        "branch performance"
+      ]
+    },
+    {
+      "id": "ch-ecom",
+      "name": "Neha Kapoor",
+      "title": "E-commerce channel head",
+      "dept": "sales",
+      "reports_to": "hos",
+      "level": 3,
+      "vaani_key": "channel-ecommerce",
+      "channels": [
+        "E-Comm B2B",
+        "E-Comm B2C",
+        "Q COM B2B"
+      ],
+      "handles": [
+        "e-commerce",
+        "online",
+        "marketplace",
+        "flipkart",
+        "amazon",
+        "quick commerce",
+        "q-com"
+      ]
+    },
+    {
+      "id": "seg-app",
+      "name": "Sanjay Bhat",
+      "title": "Appliances business head",
+      "dept": "sales",
+      "reports_to": "hos",
+      "level": 3,
+      "vaani_key": "segment-appliances",
+      "handles": [
+        "appliances",
+        "mixer grinder",
+        "cooktop",
+        "air fryer",
+        "kettle",
+        "chimney"
+      ]
+    },
+    {
+      "id": "bm-chennai",
+      "name": "Karthik Subramanian",
+      "title": "Chennai branch manager",
+      "dept": "sales",
+      "reports_to": "rh-south",
+      "level": 4,
+      "vaani_key": "branch-chennai",
+      "branches": [
+        "Chennai"
+      ],
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "chennai dealers",
+        "chennai customers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-bangalore",
+      "name": "Deepa Rao",
+      "title": "Bangalore branch manager",
+      "dept": "sales",
+      "reports_to": "rh-south",
+      "level": 4,
+      "branches": [
+        "Bangalore"
+      ],
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "bangalore dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-hyderabad",
+      "name": "Kiran Reddy",
+      "title": "Hyderabad branch manager",
+      "dept": "sales",
+      "reports_to": "rh-south",
+      "level": 4,
+      "branches": [
+        "Hyderabad"
+      ],
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "hyderabad dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-ernakulam",
+      "name": "Joseph Mathew",
+      "title": "Ernakulam branch manager",
+      "dept": "sales",
+      "reports_to": "rh-south",
+      "level": 4,
+      "branches": [
+        "Ernakulam"
+      ],
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "kerala dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-jaipur",
+      "name": "Vikram Singh",
+      "title": "Jaipur branch manager",
+      "dept": "sales",
+      "reports_to": "rh-north",
+      "level": 4,
+      "branches": [
+        "Jaipur"
+      ],
+      "regions": [
+        "North"
+      ],
+      "handles": [
+        "jaipur dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-delhi",
+      "name": "Amit Verma",
+      "title": "Delhi branch manager",
+      "dept": "sales",
+      "reports_to": "rh-north",
+      "level": 4,
+      "branches": [
+        "Delhi"
+      ],
+      "regions": [
+        "North"
+      ],
+      "handles": [
+        "delhi dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-calcutta",
+      "name": "Arindam Ghosh",
+      "title": "Calcutta branch manager",
+      "dept": "sales",
+      "reports_to": "rh-east",
+      "level": 4,
+      "branches": [
+        "Calcutta"
+      ],
+      "regions": [
+        "East"
+      ],
+      "handles": [
+        "calcutta dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-mumbai",
+      "name": "Sneha Patil",
+      "title": "Mumbai branch manager",
+      "dept": "sales",
+      "reports_to": "rh-west",
+      "level": 4,
+      "branches": [
+        "Mumbai"
+      ],
+      "regions": [
+        "West"
+      ],
+      "handles": [
+        "mumbai dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "bm-pune",
+      "name": "Rahul Kulkarni",
+      "title": "Pune branch manager",
+      "dept": "sales",
+      "reports_to": "rh-west",
+      "level": 4,
+      "branches": [
+        "Pune"
+      ],
+      "regions": [
+        "West"
+      ],
+      "handles": [
+        "pune dealers",
+        "branch sales"
+      ]
+    },
+    {
+      "id": "se-chennai",
+      "name": "Meera Iyer",
+      "title": "Sales executive, Chennai",
+      "dept": "sales",
+      "reports_to": "bm-chennai",
+      "level": 5,
+      "branches": [
+        "Chennai"
+      ],
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "dealer visits",
+        "dealer calls",
+        "order follow-up"
+      ]
+    },
+    {
+      "id": "se-jaipur",
+      "name": "Pooja Saini",
+      "title": "Sales executive, Jaipur",
+      "dept": "sales",
+      "reports_to": "bm-jaipur",
+      "level": 5,
+      "branches": [
+        "Jaipur"
+      ],
+      "regions": [
+        "North"
+      ],
+      "handles": [
+        "dealer visits",
+        "dealer calls",
+        "order follow-up"
+      ]
+    },
+    {
+      "id": "cfo",
+      "name": "Suresh Iyer",
+      "title": "Head of Finance",
+      "dept": "finance",
+      "reports_to": "md",
+      "level": 2,
+      "vaani_key": "finance",
+      "handles": [
+        "finance decisions",
+        "credit policy",
+        "budget approval"
+      ]
+    },
+    {
+      "id": "ar",
+      "name": "Meena Pillai",
+      "title": "Credit and collections manager",
+      "dept": "finance",
+      "reports_to": "cfo",
+      "level": 3,
+      "handles": [
+        "payment",
+        "outstanding",
+        "collections",
+        "credit limit",
+        "overdue invoices",
+        "dealer dues",
+        "receivables",
+        "credit hold"
+      ]
+    },
+    {
+      "id": "mis",
+      "name": "Anil Gupta",
+      "title": "Accounts and MIS manager",
+      "dept": "finance",
+      "reports_to": "cfo",
+      "level": 3,
+      "handles": [
+        "budget file",
+        "target file",
+        "reconciliation",
+        "credit notes",
+        "zcr3",
+        "month-end closing",
+        "revenue rules"
+      ]
+    },
+    {
+      "id": "hsv",
+      "name": "Farhan Ali",
+      "title": "Head of Service",
+      "dept": "service",
+      "reports_to": "md",
+      "level": 2,
+      "vaani_key": "service",
+      "handles": [
+        "service policy",
+        "service scorecard"
+      ]
+    },
+    {
+      "id": "sv-south",
+      "name": "Lakshmi Menon",
+      "title": "Service manager, South",
+      "dept": "service",
+      "reports_to": "hsv",
+      "level": 3,
+      "regions": [
+        "South"
+      ],
+      "handles": [
+        "complaints",
+        "installations",
+        "technicians",
+        "warranty",
+        "repairs",
+        "service tickets"
+      ]
+    },
+    {
+      "id": "sv-north",
+      "name": "Gurpreet Kaur",
+      "title": "Service manager, North, East and West",
+      "dept": "service",
+      "reports_to": "hsv",
+      "level": 3,
+      "regions": [
+        "North",
+        "East",
+        "West"
+      ],
+      "handles": [
+        "complaints",
+        "installations",
+        "technicians",
+        "warranty",
+        "repairs",
+        "service tickets"
+      ]
+    },
+    {
+      "id": "hsc",
+      "name": "Prakash Rao",
+      "title": "Head of Supply chain",
+      "dept": "supply",
+      "reports_to": "md",
+      "level": 2,
+      "vaani_key": "supply",
+      "handles": [
+        "supply plan",
+        "plant capacity"
+      ]
+    },
+    {
+      "id": "plan",
+      "name": "Divya Shah",
+      "title": "Demand planner",
+      "dept": "supply",
+      "reports_to": "hsc",
+      "level": 3,
+      "handles": [
+        "stock",
+        "out of stock",
+        "forecast",
+        "replenishment",
+        "stock cover",
+        "inventory"
+      ]
+    },
+    {
+      "id": "wh",
+      "name": "Manoj Yadav",
+      "title": "Warehouse and logistics manager",
+      "dept": "supply",
+      "reports_to": "hsc",
+      "level": 3,
+      "handles": [
+        "dispatch",
+        "delivery",
+        "transport",
+        "warehouse",
+        "material",
+        "shipment",
+        "transfers"
+      ]
+    },
+    {
+      "id": "hmk",
+      "name": "Ishita Sen",
+      "title": "Head of Marketing",
+      "dept": "marketing",
+      "reports_to": "md",
+      "level": 2,
+      "handles": [
+        "promotions",
+        "schemes",
+        "campaigns",
+        "festive offers",
+        "advertising",
+        "launch",
+        "brand"
+      ]
+    },
+    {
+      "id": "hit",
+      "name": "Ramesh Nair",
+      "title": "Head of IT",
+      "dept": "it",
+      "reports_to": "md",
+      "level": 2,
+      "handles": [
+        "systems",
+        "access",
+        "voice to tick",
+        "server",
+        "email",
+        "data loads"
+      ]
+    },
+    {
+      "id": "mdm",
+      "name": "Harish Kumar",
+      "title": "Master data lead",
+      "dept": "it",
+      "reports_to": "hit",
+      "level": 3,
+      "handles": [
+        "master data",
+        "customer master",
+        "product master",
+        "branch master",
+        "sap codes",
+        "region mapping",
+        "reclassification",
+        "duplicate customers",
+        "sap",
+        "customer names",
+        "duplicate customer"
+      ]
+    },
+    {
+      "id": "bi",
+      "name": "Swati Desai",
+      "title": "Power BI lead",
+      "dept": "it",
+      "reports_to": "hit",
+      "level": 3,
+      "handles": [
+        "dashboard",
+        "power bi",
+        "report",
+        "targets on the dashboard",
+        "pbix"
+      ]
+    }
+  ],
+  "topics": [
+    {
+      "dept": "finance",
+      "words": [
+        "payment",
+        "payments",
+        "outstanding",
+        "collection",
+        "collections",
+        "credit limit",
+        "credit hold",
+        "credit note",
+        "credit notes",
+        "invoice",
+        "invoices",
+        "receivable",
+        "dues",
+        "overdue amount",
+        "money owed",
+        "reconcile",
+        "reconciliation",
+        "budget file",
+        "zcr3",
+        "credit",
+        "credit policy",
+        "credit period",
+        "payment terms"
+      ]
+    },
+    {
+      "dept": "service",
+      "words": [
+        "complaint",
+        "complaints",
+        "service",
+        "installation",
+        "installations",
+        "technician",
+        "warranty",
+        "repair",
+        "repairs",
+        "ticket",
+        "tickets",
+        "defect",
+        "defective"
+      ]
+    },
+    {
+      "dept": "supply",
+      "words": [
+        "stock",
+        "out of stock",
+        "inventory",
+        "dispatch",
+        "delivery",
+        "deliveries",
+        "warehouse",
+        "transport",
+        "material",
+        "shipment",
+        "replenish",
+        "replenishment",
+        "supply",
+        "shortage",
+        "shortages",
+        "no stock",
+        "stock out"
+      ]
+    },
+    {
+      "dept": "marketing",
+      "words": [
+        "promotion",
+        "promotions",
+        "scheme",
+        "schemes",
+        "campaign",
+        "offer",
+        "offers",
+        "advertising",
+        "ad",
+        "launch",
+        "brand"
+      ]
+    },
+    {
+      "dept": "it",
+      "words": [
+        "master data",
+        "customer master",
+        "product master",
+        "branch master",
+        "sap",
+        "region mapping",
+        "duplicate customer",
+        "duplicate customers",
+        "dashboard",
+        "power bi",
+        "access",
+        "system",
+        "login",
+        "data load"
+      ]
+    },
+    {
+      "dept": "sales",
+      "words": [
+        "sales",
+        "dealer",
+        "dealers",
+        "customer",
+        "customers",
+        "order",
+        "orders",
+        "target",
+        "revenue",
+        "branch",
+        "visit",
+        "growth",
+        "decline",
+        "quiet",
+        "went quiet",
+        "stopped buying",
+        "pieces"
+      ]
+    }
+  ],
+  "heads_for": [
+    "decide",
+    "decision",
+    "approve",
+    "approval",
+    "policy",
+    "strategy",
+    "company-wide",
+    "all regions",
+    "all branches",
+    "budget approval"
+  ],
+  "escalation": {
+    "remind_owner_on_due_day": true,
+    "tell_assigner_after_days_late": 2,
+    "tell_head_after_days_late": 5
+  }
+}
