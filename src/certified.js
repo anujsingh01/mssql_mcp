@@ -24,6 +24,7 @@ const period = z.enum(["DAY", "WEEK", "MTD", "QTD", "YTD"]).default("YTD")
 const measure = z.enum(["quantity", "revenue"]).default("quantity")
   .describe("quantity = pieces sold (all sales organisations); revenue = domestic revenue in rupees");
 const asOf = z.string().optional().describe("Optional end date like 2026-11-08. Defaults to the latest data.");
+const fromDate = z.string().optional().describe("Optional start date like 2026-10-01, for an exact date range from this date to as_of (or the latest data), e.g. 1 April to 30 June, or 15 October to 8 November. At most a year long. Compared with the same dates last year. When given, period is ignored.");
 const filters = {
   branch: z.string().optional().describe("Branch name, e.g. Chennai"),
   region: z.string().optional().describe("South, East, North or West"),
@@ -34,7 +35,9 @@ const money = (v) => ({ rupees: round(v), crore: crore(v) });
 export function registerCertified(server, key) {
   const tool = (name, def, fn, fromCopy) => server.registerTool(name, def, audited(key, name, async (args) => {
     const info = process.env.VAANI_LIVE_ONLY ? null : local.localInfo();
-    const copyCovers = info && (!args.as_of || args.as_of <= info.data_as_of);
+    const yearBefore = (d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+    // The copy covers the question when it holds both this year's dates and last year's same dates.
+    const copyCovers = info && (!args.as_of || args.as_of <= info.data_as_of) && (!args.from || !info.from || yearBefore(args.from) >= info.from);
     if (copyCovers && (local.localIsFresh() || process.env.VAANI_LOCAL_ONLY || !pack.live)) return stamp(fromCopy(args, info), info, false);
     try {
       await resolveBranches(key);
@@ -81,9 +84,9 @@ export function registerCertified(server, key) {
   tool("sales_summary", {
     title: "Sales summary",
     description: "Pieces sold and domestic revenue for one day (yesterday or a date), the last 7 days, or this month, quarter or year so far, against the same dates last year. Filtered to the caller's key.",
-    inputSchema: { period, as_of: asOf, ...filters },
-  }, async ({ period, as_of, ...f }) => {
-    const w = await windows(period, as_of);
+    inputSchema: { period, as_of: asOf, from: fromDate, ...filters },
+  }, async ({ period, as_of, from, ...f }) => {
+    const w = await windows(period, as_of, from);
     const params = { ...w.params };
     const scope = scopeFilter(key, f, params);
     const r = await cachedQuery(`
@@ -101,8 +104,8 @@ export function registerCertified(server, key) {
       },
       receipt: receipt(key, "sales_summary", w),
     };
-  }, ({ period, as_of, ...f }, info) => {
-    const w = windowsFrom(period, as_of, info.data_as_of);
+  }, ({ period, as_of, from, ...f }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of, from);
     return { answer: local.summary(key, f, w), receipt: receipt(key, "sales_summary", w) };
   });
 
@@ -110,12 +113,12 @@ export function registerCertified(server, key) {
     title: "Why did it move?",
     description: "Splits the change against the same dates last year into its biggest causes, by channel, category, segment, region, branch, product or customer.",
     inputSchema: {
-      period, measure, as_of: asOf, ...filters,
+      period, measure, as_of: asOf, from: fromDate, ...filters,
       by: z.enum(Object.keys(DIMS)).default("channel").describe("What to split the change by"),
       top: z.number().int().min(3).max(25).default(8),
     },
-  }, async ({ period, measure, as_of, by, top, ...f }) => {
-    const w = await windows(period, as_of);
+  }, async ({ period, measure, as_of, from, by, top, ...f }) => {
+    const w = await windows(period, as_of, from);
     const params = { ...w.params };
     const scope = scopeFilter(key, f, params);
     const dim = DIMS[by];
@@ -145,17 +148,17 @@ export function registerCertified(server, key) {
       },
       receipt: receipt(key, "why_did_it_move", w, { split_by: by }),
     };
-  }, ({ period, measure, as_of, by, top, ...f }, info) => {
-    const w = windowsFrom(period, as_of, info.data_as_of);
+  }, ({ period, measure, as_of, from, by, top, ...f }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of, from);
     return { answer: local.whyMoved(key, f, w, measure, by, top), receipt: receipt(key, "why_did_it_move", w, { split_by: by }) };
   });
 
   tool("branch_rank", {
     title: "Branch rank",
     description: "Ranks branches by growth against the same dates last year. A branch key sees only its own position, never another branch's numbers.",
-    inputSchema: { period, measure, as_of: asOf },
-  }, async ({ period, measure, as_of }) => {
-    const w = await windows(period, as_of);
+    inputSchema: { period, measure, as_of: asOf, from: fromDate },
+  }, async ({ period, measure, as_of, from }) => {
+    const w = await windows(period, as_of, from);
     const dom = measure === "revenue" ? " AND s.SalesOrg = 'DOM'" : "";
     const rparams = { ...w.params };
     const slice = key.role === "scoped" ? scopeFilter(key, {}, rparams) : ""; // a scoped key ranks branches on its own slice only
@@ -167,8 +170,8 @@ export function registerCertified(server, key) {
       ${fromFor(keyNeedsCustomer(key))} WHERE ${IN_WINDOWS} AND ${KEPT}${dom} AND ${BRANCH_UNIVERSE}${slice}
       GROUP BY b.[Branch Name]`, { params: rparams });
     return rankOut(r.rows, w, measure);
-  }, ({ period, measure, as_of }, info) => {
-    const w = windowsFrom(period, as_of, info.data_as_of);
+  }, ({ period, measure, as_of, from }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of, from);
     return rankOut(local.branchRank(key, w, measure), w, measure);
   });
 
@@ -176,12 +179,12 @@ export function registerCertified(server, key) {
     title: "Top products or customers",
     description: "Top products or customers for a day, the last 7 days, or this month, quarter or year so far, with last year's figure for the same dates. Customers are grouped by customer code, so spelling variants do not split them.",
     inputSchema: {
-      period, measure, as_of: asOf, ...filters,
+      period, measure, as_of: asOf, from: fromDate, ...filters,
       kind: z.enum(["products", "customers"]).default("products"),
       n: z.number().int().min(1).max(50).default(10),
     },
-  }, async ({ period, measure, as_of, kind, n, ...f }) => {
-    const w = await windows(period, as_of);
+  }, async ({ period, measure, as_of, from, kind, n, ...f }) => {
+    const w = await windows(period, as_of, from);
     const params = { ...w.params };
     const scope = scopeFilter(key, f, params);
     const dim = kind === "customers" ? "s.CustomerCode" : "p.Product_Description_With_Code";
@@ -200,8 +203,8 @@ export function registerCertified(server, key) {
       })),
       receipt: receipt(key, "top_list", w, { measure, kind }),
     };
-  }, ({ period, measure, as_of, kind, n, ...f }, info) => {
-    const w = windowsFrom(period, as_of, info.data_as_of);
+  }, ({ period, measure, as_of, from, kind, n, ...f }, info) => {
+    const w = windowsFrom(period, as_of, info.data_as_of, from);
     return {
       answer: local.topList(key, f, w, measure, kind, n).map((x, i) => ({ rank: i + 1, name: x.name, ...(kind === "customers" ? { customer_code: x.code } : {}),
         this_period: round(x.cy), last_year: round(x.py), growth_pct: growth(x.cy, x.py) })),

@@ -45,12 +45,13 @@ export async function cachedQuery(sqlText, opts = {}) {
   return value;
 }
 export const CHANNEL = `COALESCE(NULLIF(c.Channel,''), CASE WHEN s.SalesOrg = 'EXP' THEN 'Exports' END)`;
+const NOT_EXPORT_OFFICES = "ISNULL(b.[Branch Name], '') NOT IN ('SO US','SO Non-US')";
 export const BRANCH_UNIVERSE = `b.Region IN ('South','East','North','West') AND b.[Branch Name] NOT IN ('SO US','SO Non-US')`;
 export const DIMS = {
   channel: CHANNEL,
   category: "p.Product_Category",
   segment: "p.Business_Segment",
-  region: "b.Region",
+  region: "CASE WHEN b.[Branch Name] IN ('SO US','SO Non-US') THEN 'Export offices' ELSE b.Region END", // the dashboard keeps the two export offices out of the regions
   branch: "b.[Branch Name]",
   product: "p.Product_Description_With_Code",
   customer: "s.CustomerCode",
@@ -74,18 +75,27 @@ export async function dataAsOf() {
 }
 
 /** Like-for-like windows: a day, the last 7 days, or month, quarter or year so far. FY starts 1 April. End dates are exclusive. */
-export async function windows(period, asOfArg) {
-  return windowsFrom(period, asOfArg, await dataAsOf());
+export async function windows(period, asOfArg, fromArg) {
+  return windowsFrom(period, asOfArg, await dataAsOf(), fromArg);
 }
 /** The same windows, worked out from a known latest date (used by the local copy, with no database call). */
-export function windowsFrom(period, asOfArg, latest) {
+export function windowsFrom(period, asOfArg, latest, fromArg) {
   const asOf = asOfArg || latest;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new Error("as_of must look like 2026-11-08");
   if (asOf > latest) throw new Error(`as_of ${asOf} is after the latest data (${latest}).`);
   const d = new Date(asOf + "T00:00:00Z");
   const y = d.getUTCFullYear(), m = d.getUTCMonth();
   // DAY is the one day (as_of, else the latest day loaded); WEEK the 7 days ending on it.
-  const start = period === "DAY" ? d
+  // An exact range (from a start date to as_of) when a start date is given: at most a year, so this year's dates and
+  // last year's same dates never overlap.
+  if (fromArg) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromArg)) throw new Error("from must look like 2026-10-01");
+    if (fromArg > asOf) throw new Error(`from ${fromArg} is after the end date ${asOf}.`);
+    if ((d - new Date(fromArg + "T00:00:00Z")) / 86400000 > 365) throw new Error("A date range can be at most a year long.");
+    period = "RANGE";
+  }
+  const start = fromArg ? new Date(fromArg + "T00:00:00Z")
+    : period === "DAY" ? d
     : period === "WEEK" ? new Date(d.getTime() - 6 * 86400000)
     : period === "MTD" ? new Date(Date.UTC(y, m, 1))
     : period === "QTD" ? new Date(Date.UTC(y, m - (m % 3), 1))
@@ -135,12 +145,13 @@ export function scopeFilter(key, filters = {}, params) {
         }
       };
       list("regions", "b.Region", "the region");
+      if ((key.regions || []).length) parts.push(NOT_EXPORT_OFFICES);
       list("channels", CHANNEL, "the channels");
       list("segments", "p.Business_Segment", "the product segment");
       list("reps", "s.TsoId", "rep code");
     }
     if (branch) { params.f_branch = branch; parts.push("b.[Branch Name] = @f_branch"); }
-    if (region) { params.f_region = region; parts.push("b.Region = @f_region"); }
+    if (region) { params.f_region = region; parts.push("b.Region = @f_region", NOT_EXPORT_OFFICES); }
   }
   if (channel) { params.f_channel = channel; parts.push(`${CHANNEL} = @f_channel`); }
   return parts.length ? " AND " + parts.join(" AND ") : "";

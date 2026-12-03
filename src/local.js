@@ -36,6 +36,8 @@ export function localIsFresh() {
 
 // ---------- the key's row filter, for the copy ----------
 const BRANCH_UNIVERSE = "region IN ('South','East','North','West') AND branch NOT IN ('SO US','SO Non-US')";
+// The branch master puts the two export sales offices in the South; the dashboard keeps them out of every region.
+const NOT_EXPORT_OFFICES = "IFNULL(branch, '') NOT IN ('SO US','SO Non-US')";
 export function scope(key, f = {}, needDetail) {
   const parts = [], args = [];
   const inList = (col, vals) => { parts.push(`${col} IN (${vals.map(() => "?").join(",")})`); args.push(...vals); };
@@ -52,13 +54,13 @@ export function scope(key, f = {}, needDetail) {
         if (asked && !vals.map((v) => v.toLowerCase()).includes(asked.toLowerCase())) throw new Blocked(`Your key covers ${label} ${vals.join(", ")} only. ${asked} is outside it.`, "Ask about your own area, or ask branch_rank to compare branches within it.");
       };
       check("regions", region, "the region"); check("channels", channel, "the channels");
-      if ((key.regions || []).length) inList("region", key.regions);
+      if ((key.regions || []).length) { inList("region", key.regions); parts.push(NOT_EXPORT_OFFICES); }
       if ((key.channels || []).length) inList("channel", key.channels);
       if ((key.segments || []).length) inList("segment", key.segments);
       if ((key.reps || []).length) inList("tso", key.reps);
     }
     if (branch) { parts.push("branch = ?"); args.push(branch); }
-    if (region) { parts.push("region = ?"); args.push(region); }
+    if (region) { parts.push("region = ?", NOT_EXPORT_OFFICES); args.push(region); }
   }
   if (channel) { parts.push("channel = ?"); args.push(channel); }
   const detail = needDetail || (key.role === "scoped" && (key.reps || []).length > 0);
@@ -68,7 +70,7 @@ const W = (w) => [Number(w.params.cf), Number(w.params.ct), Number(w.params.pf),
 const IN_W = "((d >= ? AND d < ?) OR (d >= ? AND d < ?))";
 const money = (v) => ({ rupees: round(v), crore: crore(v) });
 const MEASURE = { quantity: "q", revenue: "r" };
-const DIM = { channel: "channel", category: "category", segment: "segment", region: "region", branch: "branch", product: "product", customer: "customer_code" };
+const DIM = { channel: "channel", category: "category", segment: "segment", region: "CASE WHEN branch IN ('SO US','SO Non-US') THEN 'Export offices' ELSE region END", branch: "branch", product: "product", customer: "customer_code" };
 
 export function summary(key, f, w) {
   const d = open(); const s = scope(key, f, false); const [cf, ct, pf, pt] = W(w);
