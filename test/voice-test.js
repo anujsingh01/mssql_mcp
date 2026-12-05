@@ -43,6 +43,12 @@ check("“Remember my voice, I'm …” learns a voice from two sentences; meeti
   check("A spoken offer: “yes”, “haan”, “sure”, “हाँ” ask it", ["Yes.", "yes please", "Haan", "haan ji", "Sure", "हाँ", "okay", "go ahead"].every((t) => re.test(t)));
   check("…but a real question is not taken as a yes", !["Yes, and how is Chennai doing?", "okay so what about Pune", "sure but show me last month"].some((t) => re.test(t)));
   check("At most every other answer carries an offer, never after the morning brief", /!offeredLast && !opts\.brief/.test(rj)); }
+{ const rj = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8");
+  const on = new RegExp(rj.match(/const HEADSUP_ON = \/(.*)\/i;/)[1], "i"), off = new RegExp(rj.match(/const HEADSUP_OFF = \/(.*)\/i;/)[1], "i");
+  check("The heads-up is off unless asked for", /store\.get\("headsUp", false\)/.test(rj));
+  check("“Tell me what matters when I start” switches it on; “stop telling me what matters” switches it off", on.test("Vaani, tell me what matters when I start") && on.test("give me a heads-up please") && off.test("stop telling me what matters") && off.test("no more heads-ups"));
+  check("Ordinary questions do not switch it", !on.test("Tell me how sales are doing") && !off.test("stop the reminder for Jaipur"));
+  check("The full heads-up comes once a day; later only a newly late task", /headsUpSaid/.test(rj) && /const first = said\.day !== day;/.test(rj)); }
 check("A finished sentence is answered after a 1-second pause (talking over Vaani too)", /\[lang, "--auto", "1\.0", "8"\]/.test(main) && /"--auto", "1\.0", "8", "--duplex"/.test(main));
 check("A sentence that stops on a joining word still waits about 5 seconds", /pauseSec \+ 3\.8/.test(fs.readFileSync(path.join(root, "app/native/listen.swift"), "utf8")));
 check("Apple's words that already make a clear everyday question skip the second listening pass", /log\("heard clearly"/.test(main));

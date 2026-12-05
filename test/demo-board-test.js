@@ -45,6 +45,10 @@ const many = await Promise.all(["Call dealer A in Pune", "Call dealer B in Pune"
 const ids = many.map((m) => m.task?.id);
 const saved = JSON.parse(fs.readFileSync(process.env.VAANI_DEMO_BOARD_FILE, "utf8")).tasks.filter((t) => t.owner_id === "bm-pune");
 check("Four tasks created at the same moment are all kept, each with its own number", saved.length === 4 && new Set(ids).size === 4, `${ids} / saved ${saved.length}`);
+{ const { lateFor } = await import("../src/demo-board.js");
+  const mine = lateFor("sales-head", "2026-12-20").map((t) => t.title);
+  check("The heads-up sees late tasks the person assigned or their team owns", mine.includes("Send the South recovery plan"), JSON.stringify(mine));
+  check("…and nothing for someone unrelated", lateFor("service", "2026-12-20").length === 0); }
 const chart = await J("org_chart", { department: "finance" });
 check("The org chart lists a department's people with their manager", chart.people.some((l) => /Meena Pillai .*reports to Suresh Iyer/.test(l)));
 console.log(`${pass} passed, ${fail} failed`);

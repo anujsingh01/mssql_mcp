@@ -140,6 +140,15 @@ export function registerDemoBoard(server, key) {
   }, async ({ as_of }) => lateCheck(as_of));
 }
 
+/** Open tasks past their due date that concern this Vaani sign-in: owned or assigned by its person, or owned by
+ *  someone who reports to them. For the heads-up at the start of a conversation. Read only. */
+export function lateFor(keyId, asOf = today()) {
+  const me = personForKey(keyId); if (!me || !loadOrg()) return [];
+  return read().tasks.filter((t) => t.status !== "done" && t.due && t.due < asOf && (t.owner_id === me.id || t.assigned_by_id === me.id || chain(t.owner_id).some((p) => p.id === me.id)))
+    .map((t) => ({ id: t.id, title: t.title, owner: personOf(t.owner_id)?.name, late_days: days(t.due, asOf), mine: t.owner_id === me.id }))
+    .sort((a, b) => b.late_days - a.late_days);
+}
+
 /** Late tasks: remind the owner on the due day, tell the assigner and then the department head (each once). Also
  *  run by scripts/late-check.js every few hours while Vaani is open. */
 export function lateCheck(as_of) {

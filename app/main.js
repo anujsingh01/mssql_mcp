@@ -193,6 +193,12 @@ ipcMain.handle("voice:enroll", async (_e, { id, name }) => {
   log("voice enroll", { id, ok: r.ok, samples: r.samples, error: r.error });
   return r;
 });
+// Late tasks for the heads-up (the demo board while it is on; Voice to Tick later).
+ipcMain.handle("tasks:late", async (_e, personId) => {
+  const person = PEOPLE[personId]; if (!person || !readSettings().demoBoard) return [];
+  try { const { lateFor } = await import(require("node:url").pathToFileURL(path.join(path.dirname(CFG.server), "demo-board.js")).href); return lateFor(person.key); }
+  catch (e) { log("late tasks failed", e.message); return []; }
+});
 ipcMain.handle("org:find", async (_e, q) => {
   const { findOrgPeople } = await import(require("node:url").pathToFileURL(path.join(path.dirname(CFG.server), "org.js")).href);
   return findOrgPeople(q).slice(0, 5).map((p) => ({ id: p.id, name: p.name, title: p.title }));

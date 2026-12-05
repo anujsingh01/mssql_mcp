@@ -315,7 +315,36 @@ function listen(auto, keepTalking = false) {
 }
 function startListening() { listen(false); }
 function stopListening() { if (listening) { setState("Catching your last words…"); window.vaani.listenStop(); } }
-function startConversation() { conversation = true; $("mic").classList.add("convo"); listen(true); }
+// Heads-up (only when the person asked for it: "tell me what matters when I start"): at the start of a
+// conversation, before listening, Vaani says the most important thing on Today and any late task, each at most once
+// a day (later in the day only a task that has newly become late). Off by default: Vaani speaks only when asked.
+let headsUp = store.get("headsUp", false);
+const HEADSUP_ON = /\b(tell|give) me (what matters|the important things?|a heads[- ]?up)\b|\bheads[- ]?up (on|please)\b/i;
+const HEADSUP_OFF = /\b(stop|don'?t|do not|no more)\b.*\b(telling me what matters|heads[- ]?ups?|telling me first)\b/i;
+async function headsUpLine() {
+  if (!headsUp || !person) return "";
+  const day = new Date().toDateString(), said = store.get("headsUpSaid", {}); const done = said.day === day ? said.keys : [];
+  const hi = lang === "hi-IN", out = [], keys = [];
+  // The full heads-up once a day, at the first conversation; later only a task that has newly become late.
+  const first = said.day !== day;
+  if (first) try { const t = await todayLoad(); const f = (t?.action || [])[0]; if (f) { out.push(`${f.title}.`); keys.push("f:" + f.id); } } catch {}
+  try {
+    const late = (await window.vaani.lateTasks(person.id)).filter((x) => !done.includes("t:" + x.id));
+    if (late.length) { const t = late[0], d = t.late_days;
+      out.push(hi ? `${late.length} काम देर से चल रहे हैं${late.length > 1 ? ", सबसे पुराना" : ""}: ${t.title}, ${t.owner}, ${d} दिन।`
+        : `${late.length === 1 ? "One task is" : `${late.length} tasks are`} late${late.length > 1 ? ", the oldest" : ""}: ${t.title}, ${t.owner}, ${d} day${d > 1 ? "s" : ""} overdue.`);
+      keys.push(...late.map((x) => "t:" + x.id)); }
+  } catch {}
+  if (!out.length) return "";
+  store.set("headsUpSaid", { day, keys: [...done, ...keys] });
+  return hi ? `आपके पूछने से पहले: ${out.join(" ")} बताइए, क्या जानना है?` : `Before you ask: ${out.join(" ")} What would you like to know?`;
+}
+async function startConversation() {
+  conversation = true; $("mic").classList.add("convo");
+  const line = speakOn ? await headsUpLine() : "";
+  if (line) { setState(line); speak(line); return; } // the microphone opens when the heads-up has been said
+  listen(true);
+}
 function endConversation(msg) {
   conversation = false; $("mic").classList.remove("convo");
   if (listening) window.vaani.listenStop();
@@ -369,6 +398,14 @@ async function enrol(text) {
   setState(say); if (speakOn) await speak(say); again();
 }
 function heardSomething(text, more = {}) {
+  // Switching the heads-up on or off by voice.
+  if (HEADSUP_OFF.test(text) || HEADSUP_ON.test(text)) {
+    headsUp = !HEADSUP_OFF.test(text); store.set("headsUp", headsUp);
+    const say = headsUp ? (lang === "hi-IN" ? "ठीक है। बातचीत की शुरुआत में ज़रूरी बातें बता दूँगी।" : "Okay. When you start talking to me, I'll first tell you what matters, once a day.")
+      : (lang === "hi-IN" ? "ठीक है, अब पहले से कुछ नहीं बताऊँगी।" : "Okay, I'll only speak when you ask.");
+    setState(say); if (speakOn) speak(say); if (conversation) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 600);
+    return;
+  }
   // The answer to Vaani's spoken offer.
   if (pendingOffer && Date.now() - pendingOffer.at < 20000 && !more.prev) {
     const o = pendingOffer; pendingOffer = null;
@@ -407,6 +444,7 @@ async function smallTalk(text, st) {
   while (turns.length > 8) turns.shift();
   if (speakOn) await speak(st.say);
   if (st.kind === "night") { endConversation(st.say); return; }
+  if (st.kind === "greet" && speakOn) { const line = await headsUpLine(); if (line) await speak(line); } // "good morning" also gets the heads-up
   // In a conversation the microphone opens again once Vaani stops talking (onSpeak); without speech, open it now.
   if (conversation && !speakOn) setTimeout(() => { if (conversation && !busy && !listening) listen(true, true); }, 250);
 }
