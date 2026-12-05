@@ -202,6 +202,11 @@ function where(f, L) {
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------- each kind of answer ----------
+// An offer of one useful next step, said after the answer ("Want me to see what's driving it?"); "yes" asks it.
+// A Hindi offer asks in Hindi (with the English question alongside), so the reply stays in Hindi.
+const PERIOD_EN = { YTD: "this year", QTD: "this quarter", MTD: "this month", WEEK: "in the last 7 days" };
+const PERIOD_HI = { YTD: "इस साल", QTD: "इस तिमाही", MTD: "इस महीने", WEEK: "पिछले 7 दिनों में" };
+const offer = (hi, sayEn, askEn, sayHi, askHi) => (hi ? { say: sayHi, ask: `${askHi} (${askEn})` } : { say: sayEn, ask: askEn });
 async function summary(t, x, L) {
   const hi = L === "hi", f = x.filters, P = x.period;
   const s = await t("sales_summary", { period: P, measure: x.measure, ...f });
@@ -246,6 +251,10 @@ async function summary(t, x, L) {
     table: null,
     why: top ? (hi ? null : `${top[dim]} moved the most: ${top.change >= 0 ? "+" : "−"}${isRev ? moneyShow(Math.abs(top.change)) : piecesShow(Math.abs(top.change)) + " pieces"} (${pctShow(top.growth_pct).replace(" vs last year", "")}).`) : null,
     next_step: null,
+    offer: (() => { const where = f.branch ? ` in ${f.branch}` : f.region ? ` in the ${f.region}` : f.channel ? ` in ${f.channel}` : "";
+      const q = `Why did ${isRev ? "revenue" : "pieces"} ${g >= 0 ? "grow" : "fall"} ${PERIOD_EN[P]}${where}?`;
+      return offer(hi, g >= 0 ? "Want me to see what's driving it?" : "Want me to see what's pulling it down?", q,
+        g >= 0 ? "क्या मैं देखूँ कि बढ़त कहाँ से आई?" : "क्या मैं देखूँ कि गिरावट कहाँ से आई?", `${PERIOD_HI[P]}${f.branch || f.region || f.channel ? ` ${f.branch || f.region || f.channel} में` : ""} यह ${g >= 0 ? "बढ़त" : "गिरावट"} क्यों आई?`); })(),
     followups: hi ? ["यह क्यों बदला?", f.region ? "पूरी कंपनी का" : "सिर्फ दक्षिण", "महीना कैसे खत्म होगा?"]
       : ["Why did it move?", f.region || f.branch ? "Now overall" : "Only the South", P === "MTD" ? "And this year?" : "How did this month end?"],
   };
@@ -271,6 +280,7 @@ async function forecast(t, x, L) {
       : [{ label: "So far", value: showV(a.so_far), tone: "neutral" }, { label: "Forecast (last year's pattern)", value: showV(a.forecast_using_last_years_pattern), change: pctShow(g), tone: tone(g) },
         { label: "Forecast (daily run-rate)", value: showV(a.forecast_using_daily_run_rate), tone: "neutral" }, { label: "Last year's full month", value: showV(a.last_year_full_month), tone: "neutral" }],
     chart: null, table: null, why: done ? null : "Two estimates: last year's end-of-month pattern scaled to this year's pace, and a flat daily run-rate.", next_step: null,
+    offer: offer(hi, "Shall I check where we stand against target?", "How are we against this month's target?", "क्या टारगेट के मुकाबले देखूँ?", "इस महीने टारगेट के मुकाबले कैसे हैं?"),
     followups: hi ? ["टारगेट के मुकाबले कैसे हैं?", "इस साल अब तक कैसा रहा?"] : ["How are we against target?", "And this year so far?", "Which branches grew fastest this month?"],
   };
 }
@@ -295,6 +305,7 @@ async function target(t, x, L) {
     tiles: [{ label: "Target", value: showV(a.target_for_whole_period), tone: "neutral" }, { label: "Achieved", value: showV(a.achieved), tone: "neutral" },
       { label: "Achievement", value: `${IN(pct, 1)}%`, tone: pct >= 100 ? "good" : "bad" }, { label: "Needed per day", value: a.needed_per_day ? showV(a.needed_per_day) : "—", tone: "neutral" }],
     chart: null, table: null, why: "These are planning targets from the database, about 1% different from the dashboard's.", next_step: null,
+    offer: pct < 100 && left > 0 && !x.filters.branch ? offer(hi, "Want to see which branches are furthest behind?", "Which branches are furthest behind this month's target?", "क्या देखूँ कौन सी ब्रांच सबसे पीछे है?", "इस महीने टारगेट में कौन सी ब्रांच सबसे पीछे हैं?") : null,
     followups: hi ? ["महीना कैसे खत्म होगा?", "बजट के मुकाबले कैसे हैं?"] : ["Are we above budget this year?", "Which branches are furthest behind?"],
   };
 }
@@ -313,6 +324,8 @@ async function budget(t, x, L) {
       { label: "Achievement", value: `${IN(pct, 1)}%`, tone: gap >= 0 ? "good" : "bad" }, { label: "Difference", value: `${gap >= 0 ? "+" : "−"}${moneyShow(Math.abs(a.variance_vs_budget_to_date.rupees))}`, tone: gap >= 0 ? "good" : "bad" }],
     chart: { type: "bar", title: "Revenue against budget", unit: "₹ Cr", labels: ["Revenue"], series: [{ name: "Actual", values: [Math.round(cr(a.actual.rupees) * 100) / 100] }, { name: "Budget", values: [Math.round(cr(a.budget_up_to_today.rupees) * 100) / 100] }] },
     table: null, why: null, next_step: null,
+    offer: offer(hi, gap >= 0 ? "Want to see which channels are ahead of budget?" : "Want to see which channels are behind budget?", `Which channels are ${gap >= 0 ? "ahead of" : "behind"} budget ${PERIOD_EN[P]}?`,
+      gap >= 0 ? "क्या देखूँ कौन से चैनल बजट से आगे हैं?" : "क्या देखूँ कौन से चैनल बजट से पीछे हैं?", `${PERIOD_HI[P]} कौन से चैनल बजट से ${gap >= 0 ? "आगे" : "पीछे"} हैं?`),
     followups: hi ? ["टारगेट के मुकाबले इस महीने?", "इस साल रेवेन्यू कैसा है?"] : ["How are we against this month's target?", "How is revenue this year?"],
   };
 }
@@ -346,6 +359,9 @@ async function rank(t, x, L) {
     chart: { type: "hbar", title: `Branch growth in ${x.measure === "revenue" ? "revenue" : "pieces"}, ${whenTitle(P, asOf, true)} (%)`, unit: "%", labels: shown.map((y) => y.branch), series: [{ name: "Growth", values: shown.map((y) => y.growth_pct) }] },
     table: { columns: ["Rank", "Branch", "Region", "Growth"], rows: shown.map((y) => [String(y.rank), y.branch, y.region, `${y.growth_pct > 0 ? "+" : ""}${IN(y.growth_pct, 1)}%`]) },
     why: null, next_step: null,
+    offer: x.worst
+      ? offer(hi, `Shall I check why ${a.branch} is ${a.growth_pct < 0 ? "down" : "slow"}?`, `Why is ${a.branch} ${a.growth_pct < 0 ? "down" : "growing slowly"} ${PERIOD_EN[P]}?`, `क्या देखूँ ${a.branch} पीछे क्यों है?`, `${PERIOD_HI[P]} ${a.branch} पीछे क्यों है?`)
+      : offer(hi, `Want to know what's driving ${a.branch}?`, `Why is ${a.branch} growing so fast ${PERIOD_EN[P]}?`, `क्या देखूँ ${a.branch} इतनी तेज़ क्यों बढ़ रही है?`, `${PERIOD_HI[P]} ${a.branch} इतनी तेज़ क्यों बढ़ रही है?`),
     followups: hi ? ["सबसे कमज़ोर ब्रांच?", "इस साल?"] : [x.worst ? "Which branches grew fastest?" : "Which branches are slowest?", P === "MTD" ? "And this year?" : "And this month?"],
   };
 }
@@ -373,6 +389,8 @@ async function trend(t, x, L) {
     chart: { type: "line", title: `${isRev ? "Revenue" : "Pieces"} by month`, unit: isRev ? "₹ Cr" : "pieces", labels: ms.map((m) => short(m.month)),
       series: [{ name: "This year", values: ms.map((m) => val(m.value)) }, { name: "Last year", values: ms.map((m) => val(m.same_month_last_year)) }] },
     why: x.months && n < x.months ? `Last year's figures in the morning copy start in April ${Number(ms[0].month.slice(0, 4)) - 1}, so ${n} of the ${x.months} months can be compared.` : null, next_step: null,
+    offer: offer(hi, `Want me to explain why ${mn(best)} was so strong?`, `Why was ${MONTHS.en[Number(best.month.slice(5)) - 1]} ${best.month.slice(0, 4)} so strong${x.filters.branch ? ` in ${x.filters.branch}` : ""}?`,
+      `क्या बताऊँ ${mn(best)} इतना अच्छा क्यों रहा?`, `${mn(best)} इतना अच्छा क्यों रहा?`),
     followups: hi ? ["इस साल अब तक कैसा रहा?"] : ["How is revenue this year?", "Why was October so strong?"],
   };
 }
@@ -393,6 +411,7 @@ async function yesterday(t, x, L) {
     chart: { type: "bar", title: "Last 7 days", unit: isRev ? "₹ Cr" : "pieces", labels: a.days.map((d) => `${DAYS.en[D(d.date).getUTCDay()].slice(0, 3)} ${D(d.date).getUTCDate()}`),
       series: [{ name: "This week", values: a.days.map((d) => (isRev ? Math.round(cr(d.value) * 100) / 100 : d.value)) }, { name: "Week before", values: a.days.map((d) => (isRev ? Math.round(cr(d.same_weekday_last_week || 0) * 100) / 100 : d.same_weekday_last_week || 0)) }] },
     table: null, why: null, next_step: null,
+    offer: offer(hi, "Want the last 7 days too?", "How were sales in the last 7 days?", "क्या पिछले 7 दिन भी बताऊँ?", "पिछले 7 दिनों में बिक्री कैसी रही?"),
     followups: hi ? ["पिछले 7 दिन कैसे रहे?"] : ["How were the last 7 days?", "How will this month end?"],
   };
 }

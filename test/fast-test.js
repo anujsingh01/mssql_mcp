@@ -36,6 +36,7 @@ check("“compared with last year” and “per day” do not count as unclear p
 const r = await answer({ key: "owner", question: "How is revenue doing this year compared with last year?", lang: "en-IN" });
 check("A fast answer comes back in under a second with a spoken line, tiles and a receipt", r.spec && r.ms < 1000 && r.spec.say && r.spec.tiles.length && r.receipts.length, r.miss || `${r.ms} ms`);
 check("The spoken line is short (at most 45 words) and uses words, not symbols", r.spec && r.spec.say.split(/\s+/).length <= 45 && !/[₹%]/.test(r.spec.say), r.spec?.say);
+check("A fast answer offers one next step, with the question to ask on a yes", !!(r.spec?.offer?.say && r.spec.offer.ask && /\?$/.test(r.spec.offer.say)), JSON.stringify(r.spec?.offer));
 const h = await answer({ key: "owner", question: "इस साल रेवेन्यू कैसा है?", lang: "hi-IN" });
 check("A Hindi question gets a Hindi spoken answer", /[\u0900-\u097F]/.test(h.spec?.say || ""), h.spec?.say || h.miss);
 const b = await answer({ key: "branch-chennai", question: "how is the south doing this month", lang: "en-IN" });

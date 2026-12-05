@@ -369,6 +369,13 @@ async function enrol(text) {
   setState(say); if (speakOn) await speak(say); again();
 }
 function heardSomething(text, more = {}) {
+  // The answer to Vaani's spoken offer.
+  if (pendingOffer && Date.now() - pendingOffer.at < 20000 && !more.prev) {
+    const o = pendingOffer; pendingOffer = null;
+    if (YES.test(text.trim())) { showTranscript(text, ""); ask(o.ask, o.ask); return; }
+    if (NO.test(text.trim())) { const say = lang === "hi-IN" ? "ठीक है।" : "Okay."; setState(say); if (speakOn) speak(say); if (conversation) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 600); return; }
+  }
+  pendingOffer = null;
   // Learning a voice: "remember my voice, I'm Priya Nair", then one more sentence.
   if (enrolling && Date.now() - enrolAt > 30000) enrolling = null; // the second sentence never came
   if (!more.typed && (enrolling || ENROL.test(text))) { enrol(text); return; }
@@ -388,6 +395,11 @@ function heardSomething(text, more = {}) {
     if (conversation && bargeIn) setTimeout(() => { if (conversation && busy && !listening && !talking && !voiceQueued) listen(true, true); }, 300);
   });
 }
+// After an answer Vaani may offer one next step out loud ("Want me to see what's driving it?"); a plain "yes" (or
+// "haan", "sure") within 20 seconds asks it, "no" lets it go. At most every other answer carries an offer.
+const YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|please|please do|do it|yes please|haan|han|haa|ha|ji|haan ji|ji haan|bilkul|zaroor|theek hai|हाँ|हां|जी|जी हाँ|ज़रूर|बिल्कुल|ठीक है)[\s.!,]*(please|do it|go ahead|ji)?[\s.!]*$/i;
+const NO = /^(no|nope|nah|not now|no thanks|no thank you|nahi|nahin|na|that's all|नहीं|नही|ना|बस)\b/i;
+let pendingOffer = null, offeredLast = false;
 let lastSmall = null; // what the last social reply was, so "great" after "how are you?" is an answer, not "nice"
 async function smallTalk(text, st) {
   setState(st.say);
@@ -470,6 +482,10 @@ async function ask(question, shownAs, opts = {}) {
   if (speakOn && res.spec.say && !spokeEarly && !aloud.includes(String(res.spec.say).trim())) { step("speak", "Speaking…"); speech = sayPart(String(res.spec.say), aloud.length > 0 || holding); }
   // Only the first sentence went out early: say the rest now.
   else if (speakOn && saidSoFar && String(res.spec.say || "").startsWith(saidSoFar) && res.spec.say.length > saidSoFar.length + 2) speech = sayPart(res.spec.say.slice(saidSoFar.length).trim(), true);
+  // One next step offered out loud, at most every other answer; "yes" then asks it.
+  const offer = res.spec.offer && typeof res.spec.offer === "object" && res.spec.offer.say && res.spec.offer.ask ? res.spec.offer : null;
+  if (offer && speakOn && !cutShort && !offeredLast && !opts.brief) { speech = speak(String(offer.say), true); pendingOffer = { ask: String(offer.ask), at: Date.now() + 15000 }; offeredLast = true; }
+  else offeredLast = false;
   await speech;
   finishSteps(); setState(SAY_IT[lang] || SAY_IT["en-IN"]);
   // Something said while Vaani was still working: answer it now.

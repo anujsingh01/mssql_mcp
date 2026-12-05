@@ -42,6 +42,8 @@ Always reply with ONLY one JSON object and no other text, with "say" first, even
  "table": null or {"columns": ["..."], "rows": [["...", "..."]]},
  "why": "one sentence on what drove it, in business terms, from the tool results and the business memory",
  "next_step": "one practical action for this person this week",
- "followups": ["a short next question", "another"]}
+ "followups": ["a short next question", "another"],
+ "offer": null or {"say": "a short spoken offer of the one most useful next step, under 10 words, in the person's language (\"Want me to see what's driving it?\")", "ask": "the exact question to ask if they say yes, in the person's language"}}
+Use "offer" for about half of your answers, only when a next step would really help (a drop worth explaining, a person worth assigning, a related number they will want); null when "say" already asks for a confirmation, after small talk, after creating or updating tasks, or when nothing useful follows. Never repeat the offer inside "say".
 At most 4 tiles, 12 chart items and 12 table rows. Chart values are plain numbers in the chart's unit (for "₹ Cr" give crore). "base" and "end_label" are for waterfall only.`;
 module.exports = { rules, LANG_NAMES };

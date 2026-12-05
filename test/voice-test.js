@@ -39,6 +39,10 @@ check("Spoken numbers are rounded the way people say them", V.earNumbers("Jaipur
 check("Already rounded words are left alone (“about 2,500 crore”, “just under 180 crore”)", V.earNumbers("about 2,500 crore, just under 180 crore, up 27 percent") === "about 2,500 crore, just under 180 crore, up 27 percent");
 check("Holding lines after 2.5 seconds of quiet while the brain works, at most twice", /Date\.now\(\) - quietSince < 2500/.test(fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8")) && /hold: \(\) => \[/.test(main));
 check("“Remember my voice, I'm …” learns a voice from two sentences; meeting lines carry the recognised speaker to the brain", /ENROL = /.test(fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8")) && /\[\$\{m\.who\.name\} · id \$\{m\.who\.id\}\]/.test(fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8")) && /speakerAsk\(\{ cmd: "identify"/.test(main));
+{ const rj = fs.readFileSync(path.join(root, "app/renderer/renderer.js"), "utf8"); const re = new RegExp(rj.match(/const YES = \/(.*)\/i;/)[1], "i");
+  check("A spoken offer: “yes”, “haan”, “sure”, “हाँ” ask it", ["Yes.", "yes please", "Haan", "haan ji", "Sure", "हाँ", "okay", "go ahead"].every((t) => re.test(t)));
+  check("…but a real question is not taken as a yes", !["Yes, and how is Chennai doing?", "okay so what about Pune", "sure but show me last month"].some((t) => re.test(t)));
+  check("At most every other answer carries an offer, never after the morning brief", /!offeredLast && !opts\.brief/.test(rj)); }
 check("A finished sentence is answered after a 1-second pause (talking over Vaani too)", /\[lang, "--auto", "1\.0", "8"\]/.test(main) && /"--auto", "1\.0", "8", "--duplex"/.test(main));
 check("A sentence that stops on a joining word still waits about 5 seconds", /pauseSec \+ 3\.8/.test(fs.readFileSync(path.join(root, "app/native/listen.swift"), "utf8")));
 check("Apple's words that already make a clear everyday question skip the second listening pass", /log\("heard clearly"/.test(main));
