@@ -95,6 +95,7 @@ var lastChange = Date()
 // making sound. A slowly adapting noise floor tells voice from the room's hum.
 var lastVoice = Date()
 var noiseFloor: Float = 0.003
+var voicedSeconds: Double = 0 // how much of this turn sounded like a voice, even if no words were recognised
 let voiceLock = NSLock()
 var startedAt = Date()
 
@@ -119,7 +120,10 @@ func finish() {
   if !stopping { stopAudio() }
   recFile = nil // closes the file so it is complete before anyone reads it
   var out = ["type": "final", "text": lastText]
-  if let p = recordPath, recFrames > 4800, !lastText.isEmpty { out["audio"] = p } // at least 0.3 seconds
+  // The recording goes along when words were recognised, or when a voice was clearly heard without words (Hindi said
+  // while listening in English): Whisper may still make it out. At least 0.3 seconds of recording.
+  voiceLock.lock(); let voiced = voicedSeconds; voiceLock.unlock()
+  if let p = recordPath, recFrames > 4800, !lastText.isEmpty || voiced >= 0.6 { out["audio"] = p }
   emit(out)
   exit(0)
 }
@@ -253,7 +257,7 @@ func heardBuffer(_ buf: AVAudioPCMBuffer, _ format: AVAudioFormat) {
     let rms = (sum / Float(n)).squareRoot()
     voiceLock.lock()
     if rms < noiseFloor * 2 { noiseFloor = noiseFloor * 0.98 + rms * 0.02 } else { noiseFloor = min(noiseFloor * 1.001, 0.05) }
-    if rms > max(noiseFloor * 3.5, 0.006) { lastVoice = Date() }
+    if rms > max(noiseFloor * 3.5, 0.006) { lastVoice = Date(); voicedSeconds += Double(buf.frameLength) / buf.format.sampleRate }
     voiceLock.unlock()
   }
   guard let c = recConverter, recFile != nil || (duplex && !inTurn) else { return }

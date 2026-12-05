@@ -113,27 +113,54 @@ function refreshVocab() {
 }
 try { const n = fs.readFileSync(WORDS, "utf8").split("\n").filter(Boolean); vocabPrompt = `Vaani. ${n.slice(0, 40).join(", ")}.`; } catch {}
 if (!process.env.VAANI_SELFTEST && !process.env.VAANI_UITEST) app.whenReady().then(() => { startWhisper(); refreshVocab(); });
-/** Whisper's words for a finished recording, or null (missing, slow, empty or looking made up). */
+// The recording with its silence cut off at both ends (keeping a little), so Whisper never "hears" words in the
+// quiet after someone stops talking. 16-bit mono WAV; returns the trimmed copy, or the original if it cannot.
+function trimSilence(file) {
+  try {
+    const b = fs.readFileSync(file); let off = 12, data = null;
+    while (off + 8 <= b.length) { const id = b.toString("ascii", off, off + 4), n = b.readUInt32LE(off + 4); if (id === "data") { data = { at: off + 8, n: Math.min(n, b.length - off - 8) }; break; } off += 8 + n + (n % 2); }
+    if (!data) return file;
+    const rate = 16000, frame = 320, frames = Math.floor(data.n / 2 / frame); if (frames < 10) return file;
+    const rms = []; for (let f = 0; f < frames; f++) { let s = 0; for (let i = 0; i < frame; i++) { const v = b.readInt16LE(data.at + (f * frame + i) * 2) / 32768; s += v * v; } rms.push(Math.sqrt(s / frame)); }
+    const peak = Math.max(...rms), floor = [...rms].sort((x, y) => x - y)[Math.floor(frames * 0.1)];
+    const voiced = (v) => v > Math.max(peak * 0.12, floor * 4, 0.005);
+    let first = rms.findIndex(voiced), last = rms.length - 1 - [...rms].reverse().findIndex(voiced);
+    if (first < 0) return file;
+    first = Math.max(0, first - 10); last = Math.min(frames - 1, last + 15); // 0.2 s before, 0.3 s after
+    if (first === 0 && last >= frames - 2) return file;
+    const pcm = b.subarray(data.at + first * frame * 2, data.at + (last + 1) * frame * 2);
+    const head = Buffer.alloc(44); head.write("RIFF", 0); head.writeUInt32LE(36 + pcm.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+    head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(pcm.length, 40);
+    const out = file.replace(/\.wav$/, ".trim.wav"); fs.writeFileSync(out, Buffer.concat([head, pcm])); return out;
+  } catch { return file; }
+}
+/** Whisper's words for a finished recording, or null (missing, slow, empty or looking made up). When Apple caught
+ *  little or nothing (Hindi said while Vaani listens in English, a quiet voice), Whisper still listens and works out
+ *  the language itself. */
 async function whisperHear(file, lang, apple) {
-  if (!apple.trim() || !(await startWhisper())) return null;
+  if (!(await startWhisper())) return null;
+  const clip = trimSilence(file);
   try {
     const form = new FormData();
-    form.append("file", new Blob([fs.readFileSync(file)], { type: "audio/wav" }), "said.wav");
+    form.append("file", new Blob([fs.readFileSync(clip)], { type: "audio/wav" }), "said.wav");
     // Hindi words in an English conversation ("Jaipur branch mein pichle 6 mahine ka"): told "English", Whisper
     // translates them into odd English, so it is told "Hindi" then and writes what was said.
     const mixed = (apple.toLowerCase().match(/\b(mein|ka|ki|ke|hai|hain|kya|kaisa|kaise|kitna|kitne|pichle|pichhle|batao|bataiye|dikhao|aur|sirf|wala|wali|kyon|kyun|mahine|saal|hafte)\b/g) || []).length >= 2;
-    form.append("response_format", "text"); form.append("language", lang.startsWith("hi") || mixed ? "hi" : "en");
+    const aw = apple.trim() ? apple.trim().split(/\s+/).length : 0;
+    form.append("response_format", "text"); form.append("language", lang.startsWith("hi") || mixed ? "hi" : aw < 3 ? "auto" : "en");
     form.append("temperature", "0"); form.append("beam_size", "1");
     if (vocabPrompt) form.append("prompt", vocabPrompt);
     const r = await fetch(`http://127.0.0.1:${WHISPER.port}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(WHISPER.wait) });
     if (!r.ok) return null;
     const t = (await r.text()).replace(/\s+/g, " ").trim();
     // Whisper sometimes invents words on near-silence ("Thank you.", "[BLANK_AUDIO]"): keep Apple's words then.
-    if (!t || /^[[(].*[\])]$/.test(t) || /thanks? (you )?for watching|subscribe|subtitles? by/i.test(t)) return null;
-    const aw = apple.trim().split(/\s+/).length, ww = t.split(" ").length;
-    if (ww > aw * 3 + 6 || (aw >= 8 && ww < aw * 0.6)) return null; // made up, or a long question cut short
+    if (!t || /^[[(].*[\])]$/.test(t) || /thanks? (you )?for watching|subscribe|subtitles? by|^(thank you|you|bye)[.!]?$/i.test(t)) return null;
+    const ww = t.split(" ").length;
+    // Made up (Whisper sometimes adds a sentence nobody said at the end), or a long question cut short.
+    if (aw >= 3 && (ww > aw * 1.6 + 3 || (aw >= 8 && ww < aw * 0.6))) return null;
+    if (aw < 3 && ww > 40) return null;
     return t;
-  } catch { return null; }
+  } catch { return null; } finally { if (clip !== file) fs.rm(clip, () => {}); }
 }
 
 let listener = null;

@@ -33,12 +33,12 @@ const FOLLOW = /^ (?:and|now|only|just|what about|how about|same for|then|also|�
 const ALL = W("overall|all india|whole company|total company|everything|everywhere|पूरी कंपनी|कुल");
 
 const PERIODS = [
-  ["WEEK", W("is hafte|pichle hafte|last 7 days|last seven days|past 7 days|past seven days|this week|last week|past week|7 days|seven days|पिछले 7 दिन|पिछले सात दिन|पिछले 7 दिनों|पिछले सात दिनों|इस हफ्ते|इस हफ़्ते|पिछले हफ्ते|पिछले हफ़्ते")],
+  ["WEEK", W("is hafte|pichle hafte|last 7 days|last seven days|past 7 days|past seven days|this week|last week|past week|7 days|seven days|पिछले 7 दिन|पिछले सात दिन|पिछले 7 दिनों|पिछले सात दिनों|इस हफ्ते|इस हफ़्ते|पिछले हफ्ते|पिछले हफ़्ते|पिछले हफ़ते|पिछले हफते|इस हफ़ते|इस हफते")],
   ["MTD", W("this month|this months|month so far|mtd|current month|month to date|is month|is mahine|is maheene|इस महीने|इस माह|महीने")],
   ["QTD", W("this quarter|this quarters|quarter so far|qtd|current quarter|is quarter|is timahi|इस तिमाही|तिमाही")],
   ["YTD", W("this year|this years|year so far|ytd|financial year|this fy|fy so far|year to date|so far this year|is saal|is sal|is year|इस साल|इस वर्ष|साल")],
 ];
-const HI_REGIONS = { "दक्षिण": "South", "साउथ": "South", "उत्तर": "North", "नॉर्थ": "North", "पूर्व": "East", "ईस्ट": "East", "पश्चिम": "West", "वेस्ट": "West" };
+const HI_REGIONS = { "दक्षिण": "South", "साउथ": "South", "साउट": "South", "नार्थ": "North", "वेस्ट": "West", "इस्ट": "East", "उत्तर": "North", "नॉर्थ": "North", "पूर्व": "East", "ईस्ट": "East", "पश्चिम": "West", "वेस्ट": "West" };
 
 // Every word a fast question may contain. A word outside this list (a customer, a product, "stock", "why") sends
 // the question to the model instead.
@@ -57,7 +57,7 @@ const FILLER_HI = new Set(`कैसा कैसी कैसे है है�
 बिक्री रेवेन्यू सेल्स सेल बिजनेस बिज़नेस कारोबार अब तक हमारा हमारी हमारे मेरा मेरी मेरे क्या बताओ बताइए बताओगे बताएं बताइये दिखाओ दिखाइए सिर्फ केवल
 और तिमाही हफ्ते हफ़्ते दिन दिनों सात कितना कितनी कितने पीस यूनिट मात्रा कल खत्म ख़त्म अंत अनुमान होगा होगी होगे टारगेट लक्ष्य बजट ऊपर नीचे आगे पीछे
 ब्रांच शाखा शाखाएं शाखाओं सबसे अच्छी अच्छा खराब कमजोर तेज़ तेज धीमी बढ़ रही बढ़ रहा ट्रेंड हर पूरी कंपनी कुल चल जरा ज़रा जी प्लीज़ ठीक ओके हम लोग
-मॉडल ग्रोथ महीनों छह छः तीन चार पांच पाँच नौ बारह दक्षिण साउथ उत्तर नॉर्थ पूर्व ईस्ट पश्चिम वेस्ट चाहिए रोज़ रोज प्रति हासिल पहुंचे पहुँचे ना न`.split(/\s+/).filter(Boolean));
+आया आई आए हुआ हुई हुए गया गई रहा रहे हफ़ते हफते मॉडल ग्रोथ महीनों छह छः तीन चार पांच पाँच नौ बारह दक्षिण साउथ उत्तर नॉर्थ पूर्व ईस्ट पश्चिम वेस्ट चाहिए रोज़ रोज प्रति हासिल पहुंचे पहुँचे ना न`.split(/\s+/).filter(Boolean));
 
 // ---------- the company's names, from its copy ----------
 let NAMES = null;
