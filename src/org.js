@@ -28,11 +28,31 @@ export const personForKey = (keyId) => loadOrg()?.people.find((p) => p.vaani_key
 export const publicPerson = (p) => p && ({ id: p.id, name: p.name, title: p.title, department: DEPT_NAMES[p.dept] || p.dept, reports_to: p.reports_to ? personOf(p.reports_to)?.name : null,
   ...(p.branches ? { branches: p.branches } : {}), ...(p.regions ? { regions: p.regions } : {}), ...(p.channels ? { channels: p.channels } : {}), handles: p.handles || [] });
 
-/** People by name, title, department or what they handle. */
+// Two words that are the same, allowing one letter more, less or different ("Priyan" for "Priya").
+const nearWord = (a, b) => {
+  if (a === b) return true; if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 4) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+  return d + (a.length - i) + (b.length - j) <= 1;
+};
+/** People by name, title, department or what they handle; a name may be slightly misheard. */
 export function findOrgPeople(q) {
   const o = loadOrg(); if (!o) return [];
   const n = norm(q).trim();
-  return o.people.filter((p) => [p.name, p.title, DEPT_NAMES[p.dept], ...(p.handles || []), ...(p.branches || []), ...(p.regions || [])].some((x) => norm(x).includes(` ${n}`) || norm(x).trim().startsWith(n)));
+  const exact = o.people.filter((p) => [p.name, p.title, DEPT_NAMES[p.dept], ...(p.handles || []), ...(p.branches || []), ...(p.regions || [])].some((x) => norm(x).includes(` ${n}`) || norm(x).trim().startsWith(n)));
+  if (exact.length) return exact;
+  const words = n.split(" ").filter(Boolean);
+  const near = o.people.filter((p) => { const nw = norm(p.name).trim().split(" "); return words.length && words.every((w) => nw.some((x) => nearWord(w, x))); });
+  if (near.length) return near;
+  // Last try, for a name heard as other words ("Sir Eshire" for Suresh Iyer): compare the letters without spaces,
+  // and accept only a clear best match.
+  const flat = (x) => norm(x).replace(/[^a-z]/g, "");
+  const sim = (a, b) => { const m = a.length, k = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(k).fill(0)]); for (let j = 1; j <= k; j++) d[0][j] = j;
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= k; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return 1 - d[m][k] / Math.max(m, k, 1); };
+  const heard = flat(n); if (heard.length < 5) return [];
+  const ranked = o.people.map((p) => ({ p, s: sim(heard, flat(p.name)) })).sort((a, b) => b.s - a.s);
+  return ranked[0].s >= 0.6 && ranked[0].s - (ranked[1]?.s || 0) >= 0.15 ? [ranked[0].p] : [];
 }
 
 /** The organisation as short lines, for the brain to read (one department, or all). */

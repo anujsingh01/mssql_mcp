@@ -138,24 +138,60 @@ async function whisperHear(file, lang, apple) {
 
 let listener = null;
 // What the helper prints, passed to the screen; a finished turn with a recording is heard again by Whisper first.
+// ---------- who is speaking: voiceprints on this Mac (../src/speaker.js), used in meetings ----------
+let spkProc = null, spkSeq = 0; const spkWait = new Map();
+function speakerAsk(req, ms = 3000) {
+  if (process.env.VAANI_UITEST || process.env.VAANI_SELFTEST) return Promise.resolve({ error: "off" });
+  if (!spkProc) {
+    spkProc = spawn(CFG.node, [path.join(path.dirname(CFG.server), "speaker.js"), "--serve"], { env: { ...process.env, VAANI_COMPANY: PACK.id }, stdio: ["pipe", "pipe", "pipe"] });
+    readline.createInterface({ input: spkProc.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } const w = spkWait.get(m.rid); if (w) { spkWait.delete(m.rid); w(m); } });
+    spkProc.stderr.on("data", (d) => log("speaker", String(d).slice(0, 200)));
+    spkProc.on("close", () => { spkProc = null; for (const w of spkWait.values()) w({ error: "stopped" }); spkWait.clear(); });
+  }
+  const id = ++spkSeq;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { spkWait.delete(id); resolve({ error: "slow" }); }, ms);
+    spkWait.set(id, (m) => { clearTimeout(t); resolve(m); });
+    spkProc.stdin.write(JSON.stringify({ ...req, rid: id }) + "\n"); // rid, not id: a person's id travels as id
+  });
+}
+app.on("before-quit", () => { try { spkProc?.kill(); } catch {} });
+// The last sentence's recording is kept until the next one, so "remember my voice" can learn from it.
+let lastHeardWav = null;
+function keepHeard(file) { if (lastHeardWav && lastHeardWav !== file) fs.rm(lastHeardWav, () => {}); lastHeardWav = file; }
+const voiceprintsExist = () => fs.existsSync(path.join(path.dirname(CFG.server), "../data/companies", PACK.id, "voiceprints.json"));
+ipcMain.handle("voice:enroll", async (_e, { id, name }) => {
+  if (!lastHeardWav || !fs.existsSync(lastHeardWav)) return { ok: false, error: "I did not catch that recording. Say it again, please." };
+  const r = await speakerAsk({ cmd: "enroll", id, name, file: lastHeardWav }, 30000);
+  log("voice enroll", { id, ok: r.ok, samples: r.samples, error: r.error });
+  return r;
+});
+ipcMain.handle("org:find", async (_e, q) => {
+  const { findOrgPeople } = await import(require("node:url").pathToFileURL(path.join(path.dirname(CFG.server), "org.js")).href);
+  return findOrgPeople(q).slice(0, 5).map((p) => ({ id: p.id, name: p.name, title: p.title }));
+});
+
 function hearing(send, lang) {
   let finalDone = Promise.resolve();
   return {
     line(m) {
       if (m.type !== "final" || !m.audio) return send(m);
       finalDone = (async () => {
+        // Who said it (only when voiceprints exist), worked out alongside the listening.
+        const who = voiceprintsExist() ? speakerAsk({ cmd: "identify", file: m.audio }) : Promise.resolve({});
+        const withWho = async (msg) => { const r = await who; if (r.speaker) log("speaker heard", r.speaker); return r.speaker ? { ...msg, speaker: r.speaker } : msg; };
         // When Apple's words already make a clear everyday question for the fast lane, they are used at once:
         // hearing it again with Whisper would only add half a second. Anything less certain goes to Whisper.
         const person = PEOPLE[currentPerson];
         if (person && (m.text || "").trim().split(/\s+/).length >= 3) {
           const quick = await fastAsk(person, m.text, lang);
-          if (quick.spec && quick.intent?.explicit) { log("heard clearly", { apple: m.text }); fs.rm(m.audio, () => {}); const { audio: _a, ...rest } = m; return send(rest); }
+          if (quick.spec && quick.intent?.explicit) { log("heard clearly", { apple: m.text }); const { audio: _a, ...rest } = m; send(await withWho(rest)); keepHeard(m.audio); return; }
         }
         const t0 = Date.now(), w = await whisperHear(m.audio, lang, m.text || "");
         log("whisper", { ms: Date.now() - t0, apple: m.text, whisper: w });
-        fs.rm(m.audio, () => {});
         const { audio: _a, ...rest } = m;
-        send(w ? { ...rest, text: w, apple: m.text } : rest);
+        send(await withWho(w ? { ...rest, text: w, apple: m.text } : rest));
+        keepHeard(m.audio);
       })();
     },
     done: () => finalDone, // the last words (after Whisper) come before "ended"
@@ -997,7 +1033,7 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
   return res;
 });
 let currentPerson = null; // who is signed in on the screen
-ipcMain.handle("brain:warm", (_e, personId) => { currentPerson = personId; warmFor(personId); tidyModel(); return true; }); // the tidy-up model warms up too
+ipcMain.handle("brain:warm", (_e, personId) => { currentPerson = personId; warmFor(personId); tidyModel(); speakerAsk({ cmd: "warm" }, 30000).then((r) => log("speaker warm", r)); return true; }); // the tidy-up model warms up too
 // The morning brief is the most asked question and takes the brain about twenty seconds, so it is prepared quietly
 // in its own session when the person signs in (once per person, language and day of data) and is ready on tap.
 const briefs = new Map();
@@ -1076,7 +1112,7 @@ class Brain {
     log("ask", { person: this.personId, lang, question, warm: true });
     const today = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
     const tongue = lang === "hi-mix" ? "Hindi as people speak it at work: Devanagari script, keeping everyday English business words such as revenue, target, branch, dealer and crore" : LANG_NAMES[lang] || "English";
-    return this.send(`[Answer in ${tongue}] [Today is ${today}] ${question}`, lang, progress);
+    return this.send(`[Answer in ${tongue}] [Today is ${today}] [Next days: ${nextDays()}] ${question}`, lang, progress);
   }
   pump() {
     if (this.current || !this.queue.length || this.dead) return;
@@ -1192,6 +1228,12 @@ class OwnBrain {
   }
   cancel() { if (this.current) this.current.cancel(); }
   stop() { this.dead = true; this.ready.then((a) => a.close()).catch(() => {}); }
+}
+// The coming two weeks with their weekdays, so due dates such as "Friday" or "next Monday" are never a day off.
+function nextDays() {
+  const out = [], d = new Date();
+  for (let i = 1; i <= 14; i++) { const x = new Date(d.getTime() + i * 86400000); out.push(new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" }).format(x) + ` = ${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(x)}`); }
+  return out.join("; ");
 }
 const usingOwn = () => { const s = readSettings(); return s.brain === "own" && !!s.own?.url; };
 

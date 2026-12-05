@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("vaani", {
   pinSave: (personId, pin) => ipcRenderer.invoke("pins:save", personId, pin),
   pinRemove: (personId, id) => ipcRenderer.invoke("pins:remove", personId, id),
   voices: () => ipcRenderer.invoke("voices"),
+  enrollVoice: (id, name) => ipcRenderer.invoke("voice:enroll", { id, name }),
+  findPerson: (q) => ipcRenderer.invoke("org:find", q),
   speak: (text, gender, lang, fallbackId, append, duplex) => ipcRenderer.invoke("speak", { text, gender, lang, fallbackId, append: !!append, duplex: !!duplex }),
   speakStop: () => ipcRenderer.invoke("speak:stop"),
   onSpeak: on("speak:state"),

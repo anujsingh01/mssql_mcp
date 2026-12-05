@@ -185,7 +185,7 @@ $("langsel").onchange = () => { lang = $("langsel").value; store.set("lang", lan
 
 // ---------- meeting mode ----------
 $("meetbtn").onclick = () => {
-  meeting = !meeting;
+  meeting = !meeting; enrolling = null;
   document.body.classList.toggle("meeting", meeting);
   $("meetbtn").setAttribute("aria-pressed", String(meeting));
   $("meetbtn").classList.toggle("on", meeting); $("meetbtn").title = meeting ? "Meeting mode is on (click to leave)" : "Meeting mode";
@@ -197,9 +197,9 @@ $("meetbtn").onclick = () => {
 // what was said so far, so it can pick out the actions and suggest who should do each one.
 const WAKE = /^\s*(hey\s+|ok(ay)?\s+|hi\s+|so\s+)?(vaani|vani|wani|bani|vanee|वाणी|वानी|वाणि)\b[\s,.:!?-]*/i;
 const meetingLog = [];
-function meetingHeard(text) {
-  meetingLog.push({ at: new Date(), text });
-  const li = el("li", "heard"); li.append(el("span", "nt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), el("span", "", text));
+function meetingHeard(text, who) {
+  meetingLog.push({ at: new Date(), text, who });
+  const li = el("li", "heard"); li.append(el("span", "nt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), el("span", "", who ? `${who.name}: ${text}` : text));
   $("noteslist").append(li); li.scrollIntoView?.({ block: "nearest" });
   setState(lang === "hi-IN" ? "नोट कर लिया…" : "Noted. Say “Vaani, …” to ask me.");
 }
@@ -209,7 +209,7 @@ function addNote(entry) {
   $("noteslist").append(li);
 }
 $("copynotes").onclick = async () => {
-  const text = [...meetingLog.map((m) => ({ at: m.at, line: `${m.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}  ${m.text}` })),
+  const text = [...meetingLog.map((m) => ({ at: m.at, line: `${m.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}  ${m.who ? m.who.name + ": " : ""}${m.text}` })),
     ...notes.map((n) => ({ at: n.at, line: `${n.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}  Q: ${n.q}\n       A: ${n.a}` }))].sort((a, b) => a.at - b.at).map((x) => x.line).join("\n\n");
   try { await navigator.clipboard.writeText(`Meeting notes (Vaani, ${new Date().toLocaleDateString()})\n\n${text}`); toast("Notes copied. Paste them into Teams, email or Word."); }
   catch { toast("Could not copy the notes."); }
@@ -233,7 +233,7 @@ let talking = false, heard = "", pending = null; // heard = everything Vaani sai
 // the last question, within a few seconds of it, may be the rest of that sentence: they are sent together with the
 // earlier words, and the brain or the tidy-up step decides whether they finish it or start a new question.
 const GOES_ON = 15000;
-let lastTurn = null, heardAlt = "", bargedFrom = null, pendingMore = {};
+let lastTurn = null, heardAlt = "", heardWho = null, bargedFrom = null, pendingMore = {};
 // A sentence that stops on a joining word ("how is revenue doing in the…", "pichle 6 mahine ka…") is not finished:
 // Vaani says nothing, keeps listening, and joins what comes next; with nothing more, it answers what it has.
 const UNFINISHED = /(^|\s)(the|a|an|of|in|on|at|for|to|and|or|but|with|from|by|about|my|our|their|is|are|was|were|than|between|this|that|these|last|next|past|पिछले|ka|ki|ke|mein|main|aur|se|ko|par|ya|wala|wali|का|की|के|में|और|से|को|पर|या|वाला|वाली)[\s.?!,।…]*$/i;
@@ -280,7 +280,7 @@ window.vaani.onListen((m) => {
     const st = SmallTalk.reply(m.text, { lang, after: lastSmall });
     if (st && (st.kind === "fine" || st.kind === "nice")) quickEnd = setTimeout(() => { if (listening && !talking) window.vaani.listenStop(); }, 1200);
   }
-  else if (m.type === "final") { buffer = m.text || ""; heardAlt = m.apple || ""; }
+  else if (m.type === "final") { buffer = m.text || ""; heardAlt = m.apple || ""; heardWho = m.speaker || null; }
   else if (m.type === "error") { setState("Voice problem"); showError(m.message); endConversation(); }
   else if (m.type === "ended") {
     listening = false; clearTimeout(quickEnd);
@@ -302,7 +302,7 @@ window.vaani.onListen((m) => {
     if (busy && lastTurn && Date.now() - lastTurn.at < GOES_ON) { pending = said; pendingMore = { prev: lastTurn.text, alt: heardAlt }; interrupt(); window.vaani.cancel(); return; } // the rest of the last sentence
     if (busy) { pending = said; pendingMore = { alt: heardAlt }; interrupt(); setState("Got it, I'll answer that next…"); return; } // still working on the last one
     const prev = bargedFrom; bargedFrom = null;
-    heardSomething(said, { prev, alt: heardAlt });
+    heardSomething(said, { prev, alt: heardAlt, who: heardWho });
   }
 });
 function listen(auto, keepTalking = false) {
@@ -340,9 +340,40 @@ $("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("
 // A question about something on the Today screen ("tell me more about Moonstone", "the first one") carries that
 // finding along, so Vaani knows exactly what is meant (today.js).
 // Greetings and social talk ("good morning", "how are you?") get a reply at once, like a person (smalltalk.js).
+// Vaani learns a person's voice from two sentences said out loud, so it can tell who is speaking in a meeting. The
+// voiceprint stays on this computer (main.js, ../src/speaker.js).
+// "my voice" is often misheard ("my boys", "my wise"), so "remember my …, I'm <name>" counts too.
+const ENROL = /\b(?:remember|learn|save|recogni[sz]e)\s+my\s+(?:voice\b[,.]?\s*(?:(?:i am|i'm|this is|my name is|mera naam)\s+)?|\w+[,.]?\s*(?:i am|i'm|this is|my name is)\s+)([^.!?]*)/i;
+let enrolling = null, enrolAt = 0;
+async function enrol(text) {
+  const again = () => { if (conversation) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 150); };
+  if (enrolling) {
+    const r = await window.vaani.enrollVoice(enrolling.id, enrolling.name); const p = enrolling; enrolling = null;
+    const say = r.ok ? `Got it, ${p.name.split(" ")[0]}. I'll recognise your voice in meetings now.` : r.error;
+    setState(say); if (speakOn) await speak(say); again(); return;
+  }
+  const name = (text.match(ENROL)?.[1] || "").trim();
+  let say;
+  if (!name) say = "Please say your name too, for example: remember my voice, I'm Priya Nair.";
+  else {
+    const found = await window.vaani.findPerson(name);
+    if (!found.length) say = `I can't find ${name} in the organisation.`;
+    else if (found.length > 1 && !found.some((f) => f.name.toLowerCase() === name.toLowerCase())) say = `Did you mean ${found.slice(0, 2).map((f) => f.name).join(" or ")}? Please say your full name.`;
+    else {
+      const p = found.find((f) => f.name.toLowerCase() === name.toLowerCase()) || found[0];
+      const r = await window.vaani.enrollVoice(p.id, p.name);
+      if (r.ok) { enrolling = p; enrolAt = Date.now(); say = `Thanks, ${p.name.split(" ")[0]}. Please say one more sentence about your work, so I learn your voice well.`; }
+      else say = r.error;
+    }
+  }
+  setState(say); if (speakOn) await speak(say); again();
+}
 function heardSomething(text, more = {}) {
+  // Learning a voice: "remember my voice, I'm Priya Nair", then one more sentence.
+  if (enrolling && Date.now() - enrolAt > 30000) enrolling = null; // the second sentence never came
+  if (!more.typed && (enrolling || ENROL.test(text))) { enrol(text); return; }
   if (meeting && !more.typed && !more.prev && !WAKE.test(text)) { // talk between people in the meeting: note it, keep listening
-    meetingHeard(text);
+    meetingHeard(text, more.who);
     if (conversation) setTimeout(() => { if (conversation && !listening && !talking && !busy) listen(true, true); }, 150);
     return;
   }
@@ -426,7 +457,7 @@ async function ask(question, shownAs, opts = {}) {
   if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening && !aloud.length) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender, bargeIn && conversation); }, 900); }
   if (hello) question = SmallTalk.withoutGreeting(question);
   // In a meeting the brain also gets what people said so far (the last 80 lines), to find actions and owners.
-  const said = meeting && !opts.fresh && meetingLog.length ? `\n[Meeting so far, what people said in order (speakers unknown):\n${meetingLog.slice(-80).map((m) => `- ${m.text}`).join("\n")}\n]` : "";
+  const said = meeting && !opts.fresh && meetingLog.length ? `\n[Meeting so far, what people said in order (a speaker is named in brackets where Vaani recognised the voice, otherwise unknown):\n${meetingLog.slice(-80).map((m) => `- ${m.who ? `[${m.who.name} · id ${m.who.id}] ` : ""}${m.text}`).join("\n")}\n]` : "";
   const res = await window.vaani.ask(person.id, question + said, opts.fresh ? [] : turns, lang, !!opts.fresh, { alt: opts.alt, prev: opts.prev });
   busy = false; setMic("idle");
   if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending, more = pendingMore; pending = null; pendingMore = {}; setTimeout(() => heardSomething(q, more), 50); } return null; }

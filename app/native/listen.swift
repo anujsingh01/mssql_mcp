@@ -326,7 +326,7 @@ func start() {
       if stopping || finished || !inTurn { return }
       let now = Date()
       voiceLock.lock(); let quietFor = now.timeIntervalSince(lastVoice); voiceLock.unlock()
-      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) && quietFor > 0.8 { stop() }
+      if !lastText.isEmpty && now.timeIntervalSince(lastChange) > pauseFor(lastText) && (quietFor > 0.8 || now.timeIntervalSince(lastChange) > pauseFor(lastText) + 1.0) { stop() } // a noisy room never keeps the turn open for long
       else if lastText.isEmpty && now.timeIntervalSince(startedAt) > noSpeechSec { stop() }
     }
   }
