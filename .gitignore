@@ -6,3 +6,4 @@ logs/
 # Scoring runs contain real answers and numbers: they stay on this Mac.
 eval/results/
 docs/voice-samples/
+eval/live/audio/

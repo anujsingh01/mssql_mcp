@@ -15,7 +15,7 @@ const OFFLINE = /ESOCKET|ETIMEOUT|ECONNREFUSED|ELOGIN|EHOSTUNREACH|ENETUNREACH|g
 function stamp(result, info, offline) {
   const at = info ? new Date(info.synced_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
   result.receipt.source = info ? `Morning copy made ${at} (sales up to ${info.data_as_of})` : "Live database";
-  if (offline) result.receipt.warning = `The database could not be reached (VPN off?). This answer comes from the copy made ${at}, with sales up to ${info.data_as_of}.`;
+  if (offline) result.receipt.warning = `The live database could not be used (the VPN may be off, or the database login was refused). This answer comes from the copy made ${at}, with sales up to ${info.data_as_of}.`;
   return result;
 }
 
@@ -43,7 +43,11 @@ export function registerCertified(server, key) {
       await resolveBranches(key);
       return stamp(await fn(args), null, false);
     } catch (e) {
-      if (!(e instanceof Blocked) && copyCovers && OFFLINE.test(`${e.code || ""} ${e.message || ""}`)) return stamp(fromCopy(args, info), info, true);
+      if (!(e instanceof Blocked) && OFFLINE.test(`${e.code || ""} ${e.message || ""}`)) {
+        if (copyCovers) return stamp(fromCopy(args, info), info, true);
+        // Asked up to a day the copy does not have yet (usually today): answer up to the copy's last day, and say so.
+        if (info && args.as_of > info.data_as_of && (!args.from || args.from <= info.data_as_of)) return stamp(fromCopy({ ...args, as_of: info.data_as_of }, info), info, true);
+      }
       throw e;
     }
   }));

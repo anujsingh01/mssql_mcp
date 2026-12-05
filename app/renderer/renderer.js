@@ -248,7 +248,7 @@ window.vaani.onSpeak((s) => {
     talking = true; heard += " " + (s.text || "");
     if (listening) { drop = true; window.vaani.listenStop(); }
   } else if (s.state === "end") {
-    talking = false;
+    talking = false; quietSince = Date.now();
     // The person cut in: what is heard next starts with Vaani's last words, which are stripped. Otherwise the
     // microphone was closed while Vaani talked, so nothing heard next can be its own voice: the person repeating
     // Vaani's words ("good morning", "Moonstone") must not be thrown away as echo.
@@ -370,6 +370,19 @@ async function smallTalk(text, st) {
 
 // ---------- asking ----------
 let spokeEarly = false, saidSoFar = "", spokenWords = 0, cutShort = false, speech = Promise.resolve();
+let aloud = []; // what Vaani said while thinking ("Let me look at Jaipur's dealer orders."), queued, never cut off
+// Never a long silence while the brain works: after about 2.5 seconds of quiet Vaani says a short holding line
+// ("Still going through the numbers."), at most twice per question.
+let quietSince = Date.now(), holding = false, holdTimer = null;
+function holdOn() {
+  clearInterval(holdTimer); let holds = 0;
+  holdTimer = setInterval(() => {
+    if (!busy || spokeEarly || cutShort) { clearInterval(holdTimer); return; }
+    if (!speakOn || talking || voiceQueued || listening || holding || holds >= 2 || Date.now() - quietSince < 2500) return;
+    holds++; holding = true;
+    window.vaani.filler("hold", lang, gender, bargeIn && conversation).finally(() => { holding = false; quietSince = Date.now(); });
+  }, 400);
+}
 const MORE_ON_SCREEN = { "en-IN": "The rest is on your screen.", "hi-IN": "बाकी जानकारी स्क्रीन पर है।" };
 // Says the next part of an answer, keeping the whole spoken answer to about fifty words (VoiceLogic.spoken).
 function sayPart(text, append) {
@@ -380,10 +393,16 @@ function sayPart(text, append) {
   return say ? speak(say, append) : speech;
 }
 window.vaani.onProgress((p) => {
+  if (p.stage === "aloud") { // thinking aloud while the brain works: spoken after whatever is playing
+    if (!busy) return;
+    step("think", p.text);
+    if (speakOn && !spokeEarly && !cutShort && !aloud.includes(p.text)) { aloud.push(p.text); speech = speak(p.text, true); }
+    return;
+  }
   if (p.stage === "say") { // the spoken part is arriving before the chart: start talking now, a sentence at a time
     if (!speakOn || !busy) return;
     if (p.part === "rest") { if (spokeEarly && saidSoFar) { saidSoFar += " " + p.text; speech = sayPart(String(p.text), true); } return; }
-    if (!spokeEarly) { spokeEarly = true; saidSoFar = String(p.text); step("speak", "Speaking…"); speech = sayPart(saidSoFar); }
+    if (!spokeEarly) { spokeEarly = true; saidSoFar = String(p.text); step("speak", "Speaking…"); speech = sayPart(saidSoFar, aloud.length > 0 || holding); }
     return;
   }
   if (p.stage === "fetch") step("fetch", `Fetching ${LABELS[p.tool] || "numbers"}…`);
@@ -396,14 +415,15 @@ function memoryOf(spec) {
 }
 async function ask(question, shownAs, opts = {}) {
   question = question.trim(); if (!question || busy) return null;
-  busy = true; spokeEarly = !!opts.quiet; saidSoFar = ""; spokenWords = 0; cutShort = false; speech = Promise.resolve();
+  busy = true; spokeEarly = !!opts.quiet; saidSoFar = ""; spokenWords = 0; cutShort = false; speech = Promise.resolve(); aloud = []; quietSince = Date.now();
+  if (!opts.quiet) holdOn();
   if (!opts.quiet && !opts.fresh) lastTurn = { text: shownAs || question, at: Date.now() };
   setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
   // Say something at once ("Good morning, let me pull your brief…") instead of a silent wait.
   // A question that opens with a greeting gets the greeting back first ("Very good morning! Let me check that.").
   const hello = !opts.brief && SmallTalk.opener(shownAs || question, { lang });
   // Everyday questions are answered in well under a second (the fast lane): "let me check" only if it takes longer.
-  if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender, bargeIn && conversation); }, 900); }
+  if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening && !aloud.length) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender, bargeIn && conversation); }, 900); }
   if (hello) question = SmallTalk.withoutGreeting(question);
   // In a meeting the brain also gets what people said so far (the last 80 lines), to find actions and owners.
   const said = meeting && !opts.fresh && meetingLog.length ? `\n[Meeting so far, what people said in order (speakers unknown):\n${meetingLog.slice(-80).map((m) => `- ${m.text}`).join("\n")}\n]` : "";
@@ -416,7 +436,7 @@ async function ask(question, shownAs, opts = {}) {
   turns.push({ role: "user", content: question }, { role: "assistant", content: memoryOf(res.spec) });
   while (turns.length > 8) turns.shift();
   render(entry); addHistory(entry); if (meeting) addNote(entry);
-  if (speakOn && res.spec.say && !spokeEarly) { step("speak", "Speaking…"); speech = sayPart(String(res.spec.say)); }
+  if (speakOn && res.spec.say && !spokeEarly && !aloud.includes(String(res.spec.say).trim())) { step("speak", "Speaking…"); speech = sayPart(String(res.spec.say), aloud.length > 0 || holding); }
   // Only the first sentence went out early: say the rest now.
   else if (speakOn && saidSoFar && String(res.spec.say || "").startsWith(saidSoFar) && res.spec.say.length > saidSoFar.length + 2) speech = sayPart(res.spec.say.slice(saidSoFar.length).trim(), true);
   await speech;

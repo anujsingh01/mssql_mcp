@@ -52,7 +52,22 @@
   // Spoken answers stay short, like a person talking: about fifty words in all. Whole sentences only; whatever
   // does not fit stays on the screen. "already" is how many words of this answer were spoken before.
   const SPOKEN_WORDS = 50;
+  /** Numbers as a person says them, whatever the brain wrote: "47.7 percent" → "about 48 percent",
+   *  "647.32 crore" → "about 647 crore", "3.46 crore" → "3.5 crore". */
+  function earNumbers(text) {
+    const near = (pre) => /\b(about|around|roughly|nearly|almost|just|over|under|some|करीब|लगभग)\s*$/i.test(pre);
+    return String(text || "")
+      .replace(/(^|[^\d.,])(\d+)\.(\d+)(\s*)(percent|per cent|%|प्रतिशत)/gi, (m, pre, a, b, sp, u) => {
+        const v = Number(`${a}.${b}`); const r = v >= 10 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString();
+        return `${pre}${near(pre) || r === `${a}.${b}` ? "" : "about "}${r}${sp}${u}`;
+      })
+      .replace(/(^|[^\d.,])(\d[\d,]*)\.(\d+)(\s*)(crore|lakh|करोड़|लाख)/gi, (m, pre, a, b, sp, u) => {
+        const v = Number(`${a.replace(/,/g, "")}.${b}`); if (v < 10) return `${pre}${(Math.round(v * 10) / 10)}${sp}${u}`;
+        return `${pre}${near(pre) ? "" : "about "}${Math.round(v).toLocaleString("en-IN")}${sp}${u}`;
+      });
+  }
   function spoken(text, already = 0) {
+    text = earNumbers(text);
     const out = []; let n = already;
     for (const p of String(text || "").split(/(?<=[.!?।])\s+/).filter(Boolean)) {
       const w = p.trim().split(/\s+/).length;
@@ -61,7 +76,7 @@
     }
     return { text: out.join(" "), cut: false, words: n };
   }
-  const api = { words, same, novelWords, isCuttingIn, stripEcho, spoken, SPOKEN_WORDS };
+  const api = { words, same, novelWords, isCuttingIn, stripEcho, spoken, earNumbers, SPOKEN_WORDS };
   root.VoiceLogic = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

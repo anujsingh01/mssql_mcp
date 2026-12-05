@@ -290,13 +290,34 @@ function microsoftTTS(text, voice, file) {
 let lastElError = null;
 // How the ElevenLabs voice is spoken (Settings may later offer a choice; samples: VAANI_VOICE_SAMPLES below).
 const VOICE_FEEL = { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
+const elevenBody = (text, v, around = {}) => JSON.stringify({ text, model_id: v.model, voice_settings: v.settings || VOICE_FEEL,
+  ...(around.previous ? { previous_text: around.previous } : {}), ...(around.next ? { next_text: around.next } : {}) });
+// The first sentence of an answer in a conversation is streamed: ElevenLabs sends raw 24 kHz samples as it makes
+// them, they are written to a file, and the speech helper plays them while the rest is still arriving (about half a
+// second sooner than waiting for the whole sentence). False when nothing came, so the caller can fall back.
+function streamDuplex(d, text, v, around) {
+  return new Promise(async (resolve) => {
+    if (d.dead || d.barged) return resolve(false);
+    const pcm = path.join(app.getPath("temp"), `vaani-stream-${process.pid}-${Date.now()}.pcm`);
+    fs.writeFileSync(pcm, "");
+    d.waits.set(pcm, (ok) => { fs.rm(pcm, () => {}); resolve(ok); }); d.said += " " + text;
+    try { d.proc.stdin.write(`pcm ${pcm}\t${text.replace(/[\t\n]+/g, " ")}\n`); } catch { d.waits.delete(pcm); return resolve(false); }
+    let bytes = 0;
+    try {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.id)}/stream?output_format=pcm_24000&optimize_streaming_latency=2`, {
+        method: "POST", headers: { "xi-api-key": elKey(), "content-type": "application/json" }, body: elevenBody(text, v, around), signal: AbortSignal.timeout(20000) });
+      if (!r.ok) log("elevenlabs stream failed", r.status, (await r.text()).slice(0, 200));
+      else { const fd = fs.openSync(pcm, "a"); const t0 = Date.now(); for await (const chunk of r.body) { if (!bytes) log("stream first audio", { ms: Date.now() - t0 }); fs.writeSync(fd, chunk); bytes += chunk.length; if (d.barged) break; } fs.closeSync(fd); }
+    } catch (e) { log("elevenlabs stream error", e.message); }
+    try { d.proc.stdin.write(`pcmend ${pcm}\n`); } catch { d.waits.delete(pcm); resolve(bytes > 0); }
+  });
+}
 async function elevenTTS(text, v, file, key = elKey(), around = {}) {
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v.id)}?output_format=mp3_44100_128`, {
       method: "POST", headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
       // previous_text / next_text keep the tone flowing when an answer is spoken in pieces.
-      body: JSON.stringify({ text, model_id: v.model, voice_settings: v.settings || VOICE_FEEL,
-        ...(around.previous ? { previous_text: around.previous } : {}), ...(around.next ? { next_text: around.next } : {}) }),
+      body: elevenBody(text, v, around),
       signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) { const body = await r.text(); log("elevenlabs failed", r.status, body.slice(0, 300)); lastElError = /ivc_not_permitted|cloned voices/i.test(body) ? "This voice is an instant clone, which your ElevenLabs plan does not allow. Pick another voice." : /quota|credits/i.test(body) ? "Your ElevenLabs credits have run out." : `ElevenLabs refused (${r.status}).`; return false; }
@@ -332,18 +353,28 @@ ipcMain.handle("speak", async (_e, { text, gender, lang, fallbackId, append, dup
   if (!append) resetVoice();
   if (both) startDuplex(_e, lang); // started now, so its echo cancellation is ready when the first piece is
   const seq = speakSeq, v = voiceFor(lang, gender), list = pieces(text);
+  if (append) chain = chain.then(() => fillerDone); // never on top of "let me check"
   let made = Promise.resolve(true), mine = chain;
   queued += list.length;
   list.forEach((piece, i) => {
     const file = path.join(app.getPath("temp"), `vaani-say-${process.pid}-${seq}-${Date.now()}-${i}.mp3`);
-    // Made one after another (ahead of playback), played in order.
-    const ready = made = made.then(() => (seq === speakSeq ? makePiece(piece, v, file, { previous: list[i - 1], next: list[i + 1] }, lang, gender) : false));
+    // Made one after another (ahead of playback), played in order. The first piece of a new reply in a conversation is
+    // streamed instead, while it plays.
+    const around = { previous: list[i - 1], next: list[i + 1] };
+    const stream = i === 0 && !append && both && v.engine === "elevenlabs";
+    const ready = stream ? Promise.resolve("stream") : (made = made.then(() => (seq === speakSeq ? makePiece(piece, v, file, around, lang, gender) : false)));
     mine = chain = chain.then(async () => {
       const ok = await ready;
       if (seq !== speakSeq) return;
       if (!voicing) { voicing = _e; announce(_e, "start", text); }
       const d = both && duplex && !duplex.dead ? duplex : null;
-      if (ok) { if (i === 0) log("spoke", { engine: v.engine, voice: v.id, pieces: list.length, duplex: !!d }); if (d) await playDuplex(d, file, piece); else await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
+      if (ok === "stream") {
+        log("spoke", { engine: v.engine, voice: v.id, pieces: list.length, duplex: !!d, streamed: true });
+        const played = d ? await streamDuplex(d, piece, v, around) : false;
+        if (!played && seq === speakSeq && !(d && d.barged)) { // nothing streamed: make it the usual way
+          if (await makePiece(piece, v, file, around, lang, gender)) { const d2 = both && duplex && !duplex.dead ? duplex : null; if (d2) await playDuplex(d2, file, piece); else await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
+        }
+      } else if (ok) { if (i === 0) log("spoke", { engine: v.engine, voice: v.id, pieces: list.length, duplex: !!d }); if (d) await playDuplex(d, file, piece); else await play("/usr/bin/afplay", [file]); fs.rm(file, () => {}); }
       else { if (i === 0) log("spoke", { engine: "mac", voice: fallbackId }); if (d) d.said += " " + piece; await play(SPEAKER, [String(fallbackId || ""), "1"], piece); }
       if (seq === speakSeq && --queued === 0) { voicing = null; announce(_e, "end", text); if (duplex && !duplex.barged) { const dd = duplex; dd.dead = true; duplex = null; try { dd.proc.stdin.write("end\n"); } catch {} } }
     });
@@ -548,12 +579,14 @@ const PHRASES = {
   "en-IN": {
     question: () => ["Let me check that for you.", "Sure, one moment.", "Got it, pulling the numbers now.", "Okay, looking into it."],
     brief: () => [`${greeting("en")} Let me pull together your brief.`],
+    hold: () => ["Still going through the numbers.", "Almost there.", "Just checking one more thing."],
     thanks: () => ["You're welcome! I'm here whenever you need me."],
     bye: () => ["Okay, talk to you soon. Bye!"],
   },
   "hi-IN": {
     question: (g) => g === "male" ? ["ज़रूर, मैं अभी देखता हूँ।", "एक पल, आंकड़े निकाल रहा हूँ।", "ठीक है, देखता हूँ।"] : ["ज़रूर, मैं अभी देखती हूँ।", "एक पल, आंकड़े निकाल रही हूँ।", "ठीक है, देखती हूँ।"],
     brief: (g) => [`${greeting("hi")} आपकी आज की रिपोर्ट तैयार ${g === "male" ? "कर रहा" : "कर रही"} हूँ।`],
+    hold: (g) => [`बस एक पल, आंकड़े देख ${g === "male" ? "रहा" : "रही"} हूँ।`, "बस थोड़ा और।"],
     thanks: () => ["आपका स्वागत है! जब ज़रूरत हो, बुला लीजिए।"],
     bye: () => ["ठीक है, फिर मिलते हैं।"],
   },
@@ -578,7 +611,7 @@ async function makeClip(v, text) {
 /** Record every phrase for this language and voice in the background, so they play instantly later. */
 async function prepareClips(lang, gender) {
   const v = voiceFor(lang, gender);
-  for (const kind of ["question", "brief", "thanks", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
+  for (const kind of ["question", "brief", "hold", "thanks", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
 }
 ipcMain.handle("voice:prepare", (_e, lang, gender) => {
   prepareClips(lang, gender);
@@ -586,7 +619,10 @@ ipcMain.handle("voice:prepare", (_e, lang, gender) => {
   if (!listener && LANG_NAMES[lang]) { const t = Date.now(); const w = spawn(HELPER, ["--warm", lang]); w.on("error", () => {}); w.on("exit", () => log("voice warm", { lang, ms: Date.now() - t })); }
   return true;
 });
-ipcMain.handle("filler", async (e, { kind, lang, gender, duplex: both }) => {
+// "Let me check" plays on its own; speech appended to it (thinking aloud) waits until it has finished.
+let fillerDone = Promise.resolve();
+ipcMain.handle("filler", (e, args) => { const p = fillerPlay(e, args); fillerDone = p.catch(() => {}); return p; });
+async function fillerPlay(e, { kind, lang, gender, duplex: both }) {
   const list = PHRASES[lang]?.[kind]?.(gender) || PHRASES["en-IN"][kind](gender);
   const text = list[Math.floor(Math.random() * list.length)];
   const file = clipFile(voiceFor(lang, gender), text);
@@ -607,7 +643,7 @@ ipcMain.handle("filler", async (e, { kind, lang, gender, duplex: both }) => {
   if (seq === speakSeq) await play(SPEAKER, ["", "1.05"], text);
   announce(e, "end", text);
   return true;
-});
+}
 
 ipcMain.handle("speak:stop", () => { resetVoice(); speaking = null; return true; });
 ipcMain.handle("voices:settings", () => shell.openExternal("x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent"));
@@ -895,6 +931,17 @@ function noteMiss(entry) { try { fs.mkdirSync(CO_DIR, { recursive: true }); fs.a
 
 let asking = null;
 ipcMain.handle("ask:cancel", () => { if (asking) asking.kill("SIGTERM"); if (brain) brain.cancel(); return true; });
+// The reply follows the language of the question, whatever the setting: Hindi script, or Hindi in English letters
+// ("south mein is mahine kitna revenue hua"), gets natural spoken Hindi that keeps everyday English business words;
+// a question in English gets English.
+const HINGLISH = /\b(mein|ka|ki|ke|hai|hain|kya|kaisa|kaise|kitna|kitni|kitne|pichle|batao|bataiye|dikhao|aur|sirf|kyon|kyun|mahine|saal|hafte|hua|hui|raha|rahi|chal|kal|abhi|bhai|yaar|accha|acha|theek|matlab|kaun)\b/gi;
+function replyLang(question, lang) {
+  const q = String(question || "").split("\n[")[0];
+  if (/[\u0900-\u097F]/.test(q)) return { lang: "hi-IN", mixed: false };
+  if ((q.match(HINGLISH) || []).length >= 2) return { lang: "hi-IN", mixed: true };
+  if (lang === "hi-IN" && /[a-z]{3,}/i.test(q)) return { lang: "en-IN", mixed: false };
+  return { lang, mixed: false };
+}
 ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt, prev }) => {
   const progress = (msg) => { if (!e.sender.isDestroyed()) e.sender.send("ask:progress", msg); };
   // Pin refreshes ask "fresh", outside the conversation; everything else goes to the warm session.
@@ -907,11 +954,13 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
     if (person) { const l = lastFromTools(ready.tools); if (l) fastLast.set(person.key, l); }
     return { ...ready, ms: Date.now() - t0 };
   }
+  const said = replyLang(prev ? `${prev} ${question}` : question, lang);
+  lang = said.lang;
   const fastDone = (quick, asked, how) => {
     log("ask fast", { person: personId, lang, question: asked, ms: Date.now() - t0, intent: quick.intent?.intent, how });
     fastLast.set(person.key, quick.intent);
     const notes = fastNotes.get(personId) || []; notes.push(`"${asked}" → ${quick.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
-    return { spec: quick.spec, receipts: quick.receipts, tools: quick.tools, ms: Date.now() - t0, fast: true, understood: how === "tidied" ? asked : undefined };
+    return { spec: quick.spec, receipts: quick.receipts, tools: quick.tools, ms: Date.now() - t0, fast: true, understood: how === "tidied" ? asked : undefined, reply_lang: lang };
   };
   // 1. The fast lane on the words as heard (not when they may finish an earlier, unfinished sentence).
   const quick = person && !prev ? await fastAsk(person, question, lang) : { miss: prev ? "continuation" : "no person" };
@@ -924,7 +973,7 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
   const asked = `${notes?.length ? `[Context only, already shown to the person just before this question: ${notes.join("; ")}.] ` : ""}${heard ? heard + " " : ""}${notes?.length || heard ? "[Reply with the usual single JSON object.] " : ""}${question}`;
   let winner = null;
   const gated = (msg) => { if (winner === "fast") return; if (msg.stage === "say") winner = "brain"; progress(msg); };
-  const brainRun = warmFor(personId).ask(asked, lang, gated).then((res) => ({ res }));
+  const brainRun = warmFor(personId).ask(asked, said.mixed ? "hi-mix" : lang, gated).then((res) => ({ res }));
   const tidyRun = (async () => {
     const tm = person && lang !== undefined ? tidyModel() : null; if (!tm) return null;
     const t1 = Date.now(), clean = await tm.clean(question, alt, prev);
@@ -1026,7 +1075,8 @@ class Brain {
     if (this.dead) { brains.delete(this.personId); return warmFor(this.personId).ask(question, lang, progress); }
     log("ask", { person: this.personId, lang, question, warm: true });
     const today = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
-    return this.send(`[Answer in ${LANG_NAMES[lang] || "English"}] [Today is ${today}] ${question}`, lang, progress);
+    const tongue = lang === "hi-mix" ? "Hindi as people speak it at work: Devanagari script, keeping everyday English business words such as revenue, target, branch, dealer and crore" : LANG_NAMES[lang] || "English";
+    return this.send(`[Answer in ${tongue}] [Today is ${today}] ${question}`, lang, progress);
   }
   pump() {
     if (this.current || !this.queue.length || this.dead) return;
@@ -1043,7 +1093,15 @@ class Brain {
     if (m.type === "stream_event") {
       const ev = m.event || {};
       if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use" && ev.content_block.name.startsWith("mcp__prestige__")) progress({ stage: "fetch", tool: ev.content_block.name.replace("mcp__prestige__", "") });
-      if (ev.type === "content_block_start" && ev.content_block?.type === "text") cur.buf = "";
+      if (ev.type === "content_block_start" && ev.content_block?.type === "text") { cur.buf = ""; cur.inText = true; }
+      // Thinking aloud: a short line of plain text written before or between tool calls ("Let me look at Jaipur's
+      // dealer orders.") is spoken at once, so a slow question never meets silence. The answer itself is the JSON.
+      if (ev.type === "content_block_stop" && cur.inText) {
+        cur.inText = false;
+        const line = cur.buf.trim().replace(/\*\*/g, "");
+        if (!cur.warmup && line && !line.startsWith("{") && !/"say"\s*:/.test(line) && line.split(/\s+/).length <= 25 && (cur.aloud = (cur.aloud || 0) + 1) <= 3)
+          progress({ stage: "aloud", text: line, ms: Date.now() - cur.t0 });
+      }
       if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
         cur.buf += ev.delta.text;
         // Speak while the answer is still being written: its first sentence as soon as that is complete, then the

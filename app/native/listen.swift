@@ -155,6 +155,39 @@ func play(_ path: String) {
   playLock.lock(); playQ.append(contentsOf: samples); playMarks.append((playQ.count, path)); playLock.unlock()
   playing += 1
 }
+// Streamed speech ("pcm <file>"): raw 16-bit, 24 kHz mono samples that the app writes into the file while the voice
+// service is still making them. Playback starts with the first samples; "pcmend <file>" says nothing more is coming.
+let streamLock = NSLock()
+var streamEnded = Set<String>()
+func playStream(_ path: String) {
+  playing += 1
+  Thread.detachNewThread {
+    let fh = FileHandle(forReadingAtPath: path)
+    var carry: [UInt8] = [], last: Float = 0, total = 0
+    while let fh = fh {
+      let chunk = fh.availableData
+      if !chunk.isEmpty {
+        carry.append(contentsOf: chunk)
+        let n = carry.count / 2 * 2
+        var out: [Float] = []; out.reserveCapacity(n)
+        var i = 0
+        while i < n { // 24 kHz to the engine's 48 kHz: each sample, and the point halfway from the one before
+          let v = Float(Int16(bitPattern: UInt16(carry[i]) | (UInt16(carry[i + 1]) << 8))) / 32768
+          out.append((last + v) / 2); out.append(v); last = v; i += 2
+        }
+        carry.removeFirst(n)
+        playLock.lock(); if !inTurn { playQ.append(contentsOf: out) }; playLock.unlock()
+        total += out.count
+        continue
+      }
+      streamLock.lock(); let ended = streamEnded.contains(path); streamLock.unlock()
+      if ended && fh.availableData.isEmpty { break }
+      usleep(10000)
+    }
+    playLock.lock(); let queued = !inTurn && total > 0; if queued { playMarks.append((playQ.count, path)) }; playLock.unlock()
+    if !queued { DispatchQueue.main.async { playing -= 1; if !inTurn { emit(["type": "played", "file": path, "ok": "0"]) }; doneIfIdle() } }
+  }
+}
 // Called on the audio thread for every block the speakers need: Vaani's voice, or silence.
 let renderCB: AURenderCallback = { _, _, _, _, frames, data in
   guard let data = data else { return noErr }
@@ -324,6 +357,11 @@ Thread.detachNewThread {
       let rest = String(cmd.dropFirst(5)), parts = rest.split(separator: "\t", maxSplits: 1).map(String.init)
       DispatchQueue.main.async { if !inTurn { spokenNow = parts.count > 1 ? parts[1] : ""; play(parts[0]) } }
     }
+    else if cmd.hasPrefix("pcm ") {
+      let rest = String(cmd.dropFirst(4)), parts = rest.split(separator: "\t", maxSplits: 1).map(String.init)
+      DispatchQueue.main.async { if !inTurn { spokenNow = parts.count > 1 ? parts[1] : ""; playStream(parts[0]) } }
+    }
+    else if cmd.hasPrefix("pcmend ") { let path = String(cmd.dropFirst(7)); streamLock.lock(); streamEnded.insert(path); streamLock.unlock() }
     else if cmd == "barge" { DispatchQueue.main.async { barge() } }
     else if cmd == "end" { DispatchQueue.main.async { ending = true; doneIfIdle() } }
     else if cmd == "hush" { DispatchQueue.main.async { if !inTurn { stopAudio(); emit(["type": "done"]); exit(0) } } }
