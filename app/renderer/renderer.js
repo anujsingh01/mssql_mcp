@@ -300,7 +300,9 @@ window.vaani.onListen((m) => {
     if (conversation && !busy && !talking && UNFINISHED.test(said)) { partialStart = said; showTranscript(said + " …", ""); setTimeout(() => { if (conversation && !listening) listen(true, true); }, 50); return; }
     if (conversation && BYE.test(said)) { interrupt(); endConversation(); needsEnd(); window.vaani.filler(/^(thank|thanks|धन्यवाद|शुक्रिया)/i.test(said) ? "thanks" : "bye", lang, gender); return; }
     if (busy && lastTurn && Date.now() - lastTurn.at < GOES_ON) { pending = said; pendingMore = { prev: lastTurn.text, alt: heardAlt }; interrupt(); window.vaani.cancel(); return; } // the rest of the last sentence
-    if (busy) { pending = said; pendingMore = { alt: heardAlt }; interrupt(); setState("Got it, I'll answer that next…"); return; } // still working on the last one
+    if (busy) { pending = said; pendingMore = { alt: heardAlt }; interrupt(); window.vaani.cancel(); setState(lang === "hi-IN" ? "जी…" : "Okay…");
+      setTimeout(() => { if (busy && pending === said) { busy = false; pending = null; const more = pendingMore; pendingMore = {}; heardSomething(said, more); } }, 5000); // nothing came back from the stop: answer the new question anyway
+      return; } // asked something new while the last answer was being worked out: drop that one and answer this
     const prev = bargedFrom; bargedFrom = null;
     heardSomething(said, { prev, alt: heardAlt, who: heardWho });
   }
@@ -473,7 +475,9 @@ function sayPart(text, append) {
   const say = [s.text, s.cut ? MORE_ON_SCREEN[lang] || MORE_ON_SCREEN["en-IN"] : ""].filter(Boolean).join(" ");
   return say ? speak(say, append) : speech;
 }
+let chatLane = false; // this answer is a conversation, not a figures question: "hmm, good question" instead of "let me check"
 window.vaani.onProgress((p) => {
+  if (p.stage === "route") { chatLane = p.lane === "chat"; if (chatLane) step("think", "Thinking…"); return; }
   if (p.stage === "aloud") { // thinking aloud while the brain works: spoken after whatever is playing
     if (!busy) return;
     step("think", p.text);
@@ -496,7 +500,8 @@ function memoryOf(spec) {
 }
 async function ask(question, shownAs, opts = {}) {
   question = question.trim(); if (!question || busy) return null;
-  busy = true; spokeEarly = !!opts.quiet; saidSoFar = ""; spokenWords = 0; cutShort = false; speech = Promise.resolve(); aloud = []; quietSince = Date.now();
+  if (!person) { setState("Choose who you are first"); return null; } // heard on the sign-in screen: nobody to answer for yet
+  busy = true; spokeEarly = !!opts.quiet; saidSoFar = ""; spokenWords = 0; cutShort = false; speech = Promise.resolve(); aloud = []; quietSince = Date.now(); chatLane = false;
   if (!opts.quiet) holdOn();
   if (!opts.quiet && !opts.fresh) lastTurn = { text: shownAs || question, at: Date.now() };
   setMic("working"); $("steps").hidden = false; resetSteps(); step("hear"); step("think", "Understanding…");
@@ -504,11 +509,13 @@ async function ask(question, shownAs, opts = {}) {
   // A question that opens with a greeting gets the greeting back first ("Very good morning! Let me check that.").
   const hello = !opts.brief && SmallTalk.opener(shownAs || question, { lang });
   // Everyday questions are answered in well under a second (the fast lane): "let me check" only if it takes longer.
-  if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening && !aloud.length) speech = window.vaani.filler(opts.brief ? "brief" : "question", lang, gender, bargeIn && conversation); }, 900); }
+  if (speakOn && !opts.quiet) { if (hello) speech = speak(hello); else setTimeout(() => { if (busy && !spokeEarly && !listening && !aloud.length) speech = window.vaani.filler(opts.brief ? "brief" : chatLane ? "chat" : "question", lang, gender, bargeIn && conversation); }, 900); }
   if (hello) question = SmallTalk.withoutGreeting(question);
   // In a meeting the brain also gets what people said so far (the last 80 lines), to find actions and owners.
   const said = meeting && !opts.fresh && meetingLog.length ? `\n[Meeting so far, what people said in order (a speaker is named in brackets where Vaani recognised the voice, otherwise unknown):\n${meetingLog.slice(-80).map((m) => `- ${m.who ? `[${m.who.name} · id ${m.who.id}] ` : ""}${m.text}`).join("\n")}\n]` : "";
-  const res = await window.vaani.ask(person.id, question + said, opts.fresh ? [] : turns, lang, !!opts.fresh, { alt: opts.alt, prev: opts.prev });
+  // The Today items, in a line, so a conversation can refer to them.
+  const ctx = typeof todayNow !== "undefined" && todayNow && !todayNow.error ? [...(todayNow.action || []), ...(todayNow.watch || [])].slice(0, 5).map((f) => f.title).join("; ") : "";
+  const res = await window.vaani.ask(person.id, question + said, opts.fresh ? [] : turns, lang, !!opts.fresh, { alt: opts.alt, prev: opts.prev, ctx });
   busy = false; setMic("idle");
   if (res.cancelled) { setState("Stopped"); if (pending) { const q = pending, more = pendingMore; pending = null; pendingMore = {}; setTimeout(() => heardSomething(q, more), 50); } return null; }
   if (res.error) { setState("Could not answer"); showError(res.error); if (conversation) endConversation(); return null; }

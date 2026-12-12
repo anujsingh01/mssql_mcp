@@ -1,0 +1,596 @@
+[
+ {
+  "n": 1,
+  "q": "Which dealers in my territory have not been visited in the last 30 days, ranked by their average monthly sales?",
+  "kind": "mixed",
+  "need": "visits"
+ },
+ {
+  "n": 2,
+  "q": "Which 10 dealers should I visit this week to get the highest sales impact, considering pending orders, outstanding payments and sales trend?",
+  "kind": "mixed",
+  "need": "payments,pending orders"
+ },
+ {
+  "n": 3,
+  "q": "Which dealers had a sales drop of more than 15% compared to the same month last year, and what are the likely reasons?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 4,
+  "q": "Which dealers are close to hitting their quarterly target slab or incentive scheme threshold, and how much more do they need to buy?",
+  "kind": "nodata",
+  "need": "schemes"
+ },
+ {
+  "n": 5,
+  "q": "Which new towns or pin codes in my area have no Prestige dealer but have strong demand potential?",
+  "kind": "nodata",
+  "need": "market pulse"
+ },
+ {
+  "n": 6,
+  "q": "Which dealers have not placed a repeat order in the last 45 days despite a good past buying pattern?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 7,
+  "q": "Which dealers have high outstanding payments and need a collection-focused visit?",
+  "kind": "nodata",
+  "need": "payments"
+ },
+ {
+  "n": 8,
+  "q": "Which dealers are the right fit for a joint visit with my Regional Sales Manager?",
+  "kind": "mixed",
+  "need": "manager"
+ },
+ {
+  "n": 9,
+  "q": "How should I split my time between A-class, B-class and C-class dealers this month?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 10,
+  "q": "How is my month-to-date sales performing against target, and what is the daily run rate needed to close the gap?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 11,
+  "q": "Which product categories (pressure cookers, cookware, gas stoves, mixer grinders, induction cooktops, kitchen appliances) are growing or declining in my territory?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 12,
+  "q": "What is the product mix at each dealer, and which key categories are they under-stocking?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 13,
+  "q": "Which SKUs are my top 10 and bottom 10 sellers this quarter category wise?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 14,
+  "q": "How does my territory compare with other territories in the region on sales per dealer?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 15,
+  "q": "What is the sell-in versus sell-out gap at each dealer, and who is holding excess stock?",
+  "kind": "nodata",
+  "need": "sell-out"
+ },
+ {
+  "n": 16,
+  "q": "Which dealers are over-dependent on a single category?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 17,
+  "q": "What was the impact of the last scheme or promotion on dealer sales?",
+  "kind": "nodata",
+  "need": "schemes"
+ },
+ {
+  "n": 18,
+  "q": "Which dealers show seasonal patterns (festivals, weddings, Diwali, Akshaya Tritiya), and when should I push stock to them?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 19,
+  "q": "What is the contribution margin per product line at Santhosh Super Stores?",
+  "kind": "nodata",
+  "need": "margins"
+ },
+ {
+  "n": 20,
+  "q": "Give me a summary of Santhosh Super Stores: last 12 months' sales, top products, gaps, payment status and open issues. Need Integration of Order Data , CN / DN Status / Service Status if any",
+  "kind": "mixed",
+  "need": "payments,service"
+ },
+ {
+  "n": 21,
+  "q": "What products do similar dealers (same town size and footfall) sell that Santhosh Super Stores does not stock?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 22,
+  "q": "What is the untapped sales potential at Santhosh Super Stores compared with the best-performing dealer in the same cluster?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 23,
+  "q": "Which products at Santhosh Super Stores have slow movement, and what liquidation offer can I suggest?",
+  "kind": "mixed",
+  "need": "schemes"
+ },
+ {
+  "n": 24,
+  "q": "What is the ideal stock level for each category at Santhosh Super Stores to avoid stock-outs without overstocking?",
+  "kind": "nodata",
+  "need": "dealer stock"
+ },
+ {
+  "n": 25,
+  "q": "Does Santhosh Super Stores's display and shelf space match our merchandising standards, and which products deserve more prominent placement?",
+  "kind": "nodata",
+  "need": "display"
+ },
+ {
+  "n": 26,
+  "q": "Which schemes or incentives is Santhosh Super Stores eligible for but not using?",
+  "kind": "nodata",
+  "need": "schemes"
+ },
+ {
+  "n": 27,
+  "q": "How can I help Santhosh Super Stores increase footfall conversion (demo cookers, combo offers, festive displays)?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 28,
+  "q": "What are Santhosh Super Stores's complaints or service issues, and have they been resolved?",
+  "kind": "nodata",
+  "need": "service"
+ },
+ {
+  "n": 29,
+  "q": "Which competitor brands (Hawkins, Butterfly, Pigeon, Bajaj, Wonderchef, etc.) is Santhosh Super Stores pushing more than us, and why?",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 30,
+  "q": "Which dealers are the best candidates for the new launch based on their past adoption of premium or new products?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 31,
+  "q": "What is the success rate of earlier launches at Santhosh Super Stores, and how quickly did they sell through?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 32,
+  "q": "What are the top 5 selling points of the new model versus the competitor's equivalent, in language a dealer will respond to?",
+  "kind": "talk",
+  "need": "product"
+ },
+ {
+  "n": 33,
+  "q": "What margin does the dealer make on the new model compared with the older model it replaces?",
+  "kind": "nodata",
+  "need": "margins"
+ },
+ {
+  "n": 34,
+  "q": "What opening order quantity should I suggest to Santhosh Super Stores, given their size, past launch performance and shelf space?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 35,
+  "q": "Which existing slow-moving models can be bundled or replaced to make room for the new launch?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 36,
+  "q": "What launch-linked schemes, display materials, demo units or training support can I offer?",
+  "kind": "talk",
+  "need": "product"
+ },
+ {
+  "n": 37,
+  "q": "What objections will dealers likely raise (price, brand pull, margin, stock risk), and how should I respond to each?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 38,
+  "q": "Which customers (by profile or past purchase) are likely to buy the new model, so I can show the dealer a real demand picture?",
+  "kind": "nodata",
+  "need": "end customers"
+ },
+ {
+  "n": 39,
+  "q": "How did the new model perform in the first 30 days at pilot dealers, and what can I quote as proof?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 40,
+  "q": "Can you draft a 2-minute pitch for the new launch, tailored for a small kirana-style dealer versus a large modern appliance retailer?",
+  "kind": "talk",
+  "need": "product"
+ },
+ {
+  "n": 41,
+  "q": "What are the three most important actions I should take at Santhosh Super Stores today?",
+  "kind": "mixed",
+  "need": "payments"
+ },
+ {
+  "n": 42,
+  "q": "Based on Santhosh Super Stores's data, what should I pitch first: a new launch, a restock, a scheme or a payment follow-up?",
+  "kind": "mixed",
+  "need": "payments,schemes"
+ },
+ {
+  "n": 43,
+  "q": "What order should I try to close at Santhosh Super Stores today (SKUs and quantities) to reach my target?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 44,
+  "q": "Which upsell or cross-sell opportunities exist (e.g., pressure cooker buyers also taking cookware sets or gas stoves)?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 45,
+  "q": "What combo or bundle offer would work best at Santhosh Super Stores right now?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 46,
+  "q": "If Santhosh Super Stores says \"stock is already high\", what is my best response and alternative proposal?",
+  "kind": "nodata",
+  "need": "dealer stock"
+ },
+ {
+  "n": 47,
+  "q": "If Santhosh Super Stores says \"customers prefer a competitor\", what data or arguments can I use?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 48,
+  "q": "Which dealer in my territory is at risk of moving to a competitor, and what should I do to retain them?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 49,
+  "q": "Which dealers have the potential to be upgraded to a Prestige Xclusive or premium display partner?",
+  "kind": "nodata",
+  "need": "xclusive criteria"
+ },
+ {
+  "n": 50,
+  "q": "What is the best time of day or week to meet Santhosh Super Stores, based on their ordering pattern?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 51,
+  "q": "What follow-up action should I schedule after this visit, and when?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 52,
+  "q": "What should I prioritize in the last week of the month to maximize target achievement?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 53,
+  "q": "What are competitors currently offering dealers in my territory (margins, schemes, freebies)?",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 54,
+  "q": "Which competitor products are gaining share in my area, and in which price band?",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 55,
+  "q": "How does our pricing compare with competitors for the same category, and where are we losing on price perception?",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 56,
+  "q": "What local trends (induction versus gas, nonstick versus stainless steel, electric appliances) are shaping demand in my region?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 57,
+  "q": "Which e-commerce price points are affecting offline dealer sales of specific models?",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 58,
+  "q": "Which dealers have overdue payments beyond 30, 60 and 90 days?",
+  "kind": "nodata",
+  "need": "payments"
+ },
+ {
+  "n": 59,
+  "q": "What is the credit utilization at each dealer, and who is close to their limit?",
+  "kind": "nodata",
+  "need": "credit"
+ },
+ {
+  "n": 60,
+  "q": "Which dealers have a good payment history and deserve a higher credit limit to enable bigger orders?",
+  "kind": "nodata",
+  "need": "payments"
+ },
+ {
+  "n": 61,
+  "q": "What is the likely impact on sales if I hold supply to dealers with overdue payments?",
+  "kind": "nodata",
+  "need": "payments"
+ },
+ {
+  "n": 62,
+  "q": "Can you summarize my visit notes into a clean call report for my manager?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 63,
+  "q": "What are my conversion rates from visit to order, and how do they compare with top performers?",
+  "kind": "nodata",
+  "need": "visits"
+ },
+ {
+  "n": 64,
+  "q": "Where am I losing the most sales opportunity: coverage, product mix, follow-up or collections?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 65,
+  "q": "What are the three habits of the top-performing salespeople in my region that I can adopt?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 66,
+  "q": "Can you prepare my weekly review: achievements, gaps, risks and next week's plan?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 67,
+  "q": "Which of my dealers have stock-outs on fast-moving SKUs right now, and how quickly can I get replenishment?",
+  "kind": "nodata",
+  "need": "dealer stock"
+ },
+ {
+  "n": 68,
+  "q": "What is the current status of pending orders for each dealer, and which ones are delayed?",
+  "kind": "nodata",
+  "need": "pending orders"
+ },
+ {
+  "n": 69,
+  "q": "Which SKUs are running low at the warehouse or depot that serves my territory, so I do not promise what I cannot deliver?",
+  "kind": "nodata",
+  "need": "depot stock"
+ },
+ {
+  "n": 70,
+  "q": "Which dealers have ageing stock older than 90 days, and what return, exchange or liquidation options exist?",
+  "kind": "nodata",
+  "need": "dealer stock"
+ },
+ {
+  "n": 71,
+  "q": "What is the average order-to-delivery time for each dealer, and where are delays hurting repeat orders?",
+  "kind": "nodata",
+  "need": "deliveries"
+ },
+ {
+  "n": 72,
+  "q": "Which dealers' orders are small and frequent, and could be consolidated into fewer, larger orders to save cost?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 73,
+  "q": "Which SKUs have high return or damage rates at specific dealers, and what is causing it?",
+  "kind": "nodata",
+  "need": "returns"
+ },
+ {
+  "n": 74,
+  "q": "What stock should I pre-position at dealers ahead of the upcoming festival or wedding season?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 75,
+  "q": "What is my projected incentive at the current sales pace, and which actions would add the most to it?",
+  "kind": "nodata",
+  "need": "incentives"
+ },
+ {
+  "n": 76,
+  "q": "Which active schemes give the best value to dealers in my territory, and which dealers are not yet aware of them?",
+  "kind": "nodata",
+  "need": "schemes"
+ },
+ {
+  "n": 77,
+  "q": "Which dealers will lose out on a scheme benefit if they do not order before the scheme end date?",
+  "kind": "nodata",
+  "need": "schemes"
+ },
+ {
+  "n": 78,
+  "q": "Which category or SKU push gives me the highest incentive per rupee of effort?",
+  "kind": "nodata",
+  "need": "incentives"
+ },
+ {
+  "n": 79,
+  "q": "How is my achievement against each product-category target, and which category is dragging my overall number?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 80,
+  "q": "Can you explain this scheme in simple words so I can present it to a dealer in under a minute?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 81,
+  "q": "What discount or margin flexibility do I have to close this deal, and what approval is needed beyond it?",
+  "kind": "nodata",
+  "need": "pricing authority"
+ },
+ {
+  "n": 82,
+  "q": "Which dealers have the strongest relationship with me, and which are lukewarm or neglected?",
+  "kind": "nodata",
+  "need": "visits"
+ },
+ {
+  "n": 83,
+  "q": "What are the birthdays, anniversaries or business milestones of my key dealers coming up this month?",
+  "kind": "nodata",
+  "need": "dealer dates"
+ },
+ {
+  "n": 84,
+  "q": "Which dealers have open service or warranty complaints that could damage their trust in the brand?",
+  "kind": "nodata",
+  "need": "service"
+ },
+ {
+  "n": 85,
+  "q": "Which dealers have trained or motivated sales staff, and which need product training from us?",
+  "kind": "nodata",
+  "need": "dealer staff"
+ },
+ {
+  "n": 86,
+  "q": "Which dealers lack branding, signage or point-of-sale material, and what is pending approval or delivery?",
+  "kind": "nodata",
+  "need": "branding"
+ },
+ {
+  "n": 87,
+  "q": "What should I check during a store audit to make sure our products are displayed, priced and demonstrated correctly?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 88,
+  "q": "Which dealers have shown an increase in competitor displays or promoter presence in their shop?",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 89,
+  "q": "What can I do to win back a dealer who has reduced orders after a bad experience with us?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 90,
+  "q": "What is the best product mix to push at each dealer for the upcoming festive season based on last year's sales?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 91,
+  "q": "Which dealers should I prioritize for wedding-season gifting products such as cookware sets and appliances?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 92,
+  "q": "Which dealers handle institutional or bulk buyers such as hotels, hostels and corporate gifting, and how can I support them?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 93,
+  "q": "Which dealers should get early festive stocking offers to lock in orders before competitors?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 94,
+  "q": "What is the sales opportunity from builder, interior designer or modular kitchen partners in my territory?",
+  "kind": "nodata",
+  "need": "builders"
+ },
+ {
+  "n": 95,
+  "q": "Give me a 30-second snapshot of Santhosh Super Stores before I walk in.",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 96,
+  "q": "What is the last thing I promised Santhosh Super Stores, and has it been delivered?",
+  "kind": "nodata",
+  "need": "visits"
+ },
+ {
+  "n": 97,
+  "q": "What is Santhosh Super Stores's best-selling Prestige product, and what is the one thing I should avoid mentioning?",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 98,
+  "q": "What is the single best question I can ask Santhosh Super Stores to uncover why orders have slowed?",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 99,
+  "q": "Based on today's visits, what should my first call or message be tomorrow morning?",
+  "kind": "mixed",
+  "need": "visits"
+ }
+]

@@ -9,6 +9,8 @@ import { registerOwnerTools } from "./owner-tools.js";
 import { registerSupply } from "./supply.js";
 import { registerService } from "./service.js";
 import { registerInsight } from "./insight.js";
+import { registerField } from "./field.js";
+import { registerDocs } from "./docs.js";
 import { registerTasks } from "./tasks.js";
 import { registerProjects } from "./projects.js";
 import { registerOrg } from "./demo-board.js";
@@ -27,12 +29,13 @@ How to answer:
 
 const server = new McpServer({ name: `${pack.id}-${key.id}`, version: "0.2.0" }, { instructions });
 const owner = key.role === "owner";
-if (owner || key.toolset === "sales") { registerCertified(server, key); registerInsight(server, key); }
+if (owner || key.toolset === "sales") { registerCertified(server, key); registerInsight(server, key); registerField(server, key); }
 if (owner || key.toolset === "supply") registerSupply(server, key);
 if (owner || key.toolset === "service") registerService(server, key);
 if (owner) registerOwnerTools(server, key);
 registerProjects(server, key); // demo projects (labelled fixture) until Voice to Tick has projects
-registerOrg(server, key); // the organisation: who reports to whom, who should do a piece of work
+registerOrg(server, key);
+registerDocs(server, key); // the company's own documents (catalogues, schemes, policies), when they have been added // the organisation: who reports to whom, who should do a piece of work
 registerTasks(server, key); // tasks live in Voice to Tick; every role can create and follow them, under Voice to Tick's own rules
 
 await server.connect(new StdioServerTransport());

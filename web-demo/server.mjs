@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+// Vaani web demo: one page where invited visitors talk to Vaani for a short, timed session.
+// Everything behind it is the made-up demo company (Northwind Kitchens). No real company data is reachable:
+// the sales roles use the demo company's own copy, the other roles use the made-up records in ./data.
+// Each visitor needs a one-time code (node web-demo/codes.mjs new 5). Sessions are timed and capped.
+// Create a file named OFF in web-demo/state to pause the demo at once.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+import readline from "node:readline";
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "..");
+process.env.VAANI_COMPANY = "northwind-demo";
+const require = createRequire(import.meta.url);
+const { rules } = require(path.join(ROOT, "brain", "rules.cjs"));
+// On this Mac the paths come from the app's config; on a cloud server from environment settings.
+let MAC = {}; try { MAC = JSON.parse(fs.readFileSync(path.join(ROOT, "app", "vaani.config.json"), "utf8")); } catch {}
+const CFG = { node: process.env.NODE_BIN || MAC.node || process.execPath, claude: process.env.CLAUDE_BIN || MAC.claude || "claude",
+  server: path.join(ROOT, "src", "server.js"), model: process.env.DEMO_MODEL || MAC.model || "sonnet" };
+
+const PORT = Number(process.env.PORT || process.env.DEMO_PORT || 8790);
+const HOST = process.env.DEMO_HOST || "127.0.0.1";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";   // set on the cloud server; empty turns the admin page off
+const BOOK_URL = process.env.BOOK_URL || "";
+const SESSION_MIN = Number(process.env.DEMO_MINUTES || 10);
+const MAX_QUESTIONS = 30;          // per session
+const MAX_LIVE_SESSIONS = 3;       // at the same time
+const MAX_STARTS_PER_DAY = 40;     // all codes together
+const MAX_Q_CHARS = 400;
+const STATE = process.env.DEMO_STATE || path.join(HERE, "state");
+const CODES = path.join(STATE, "codes.json");
+const LOG = path.join(STATE, "demo.log");
+fs.mkdirSync(STATE, { recursive: true });
+
+const log = (what, data = {}) => fs.appendFileSync(LOG, `${new Date().toISOString()} ${what} ${JSON.stringify(data)}\n`);
+const readCodes = () => { try { return JSON.parse(fs.readFileSync(CODES, "utf8")); } catch { return {}; } };
+const writeCodes = (c) => fs.writeFileSync(CODES, JSON.stringify(c, null, 2));
+const paused = () => fs.existsSync(path.join(STATE, "OFF"));
+
+const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast",
+  "target_progress", "budget_vs_actual", "customer_history", "dealer_list", "dealer_snapshot", "category_mix", "cross_sell", "new_launches",
+  "season_plan", "rep_rank", "search_documents", "daily_sales"];
+const BUILTINS_OFF = "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite,MultiEdit";
+
+// Who a visitor can talk to. Sales roles read the demo company's sales copy through its own access key;
+// the others read one made-up records file each.
+const ROLES = {
+  "sales-head": { label: "Sales head", scope: "All branches and channels (demo company)", key: "finance" },
+  finance: { label: "Head of Finance", scope: "All branches (demo company)", key: "finance" },
+  branch: { label: "Northgate branch manager", scope: "Northgate only (demo company)", key: "branch-northgate" },
+  hr: { label: "HR head", scope: "All branches (demo company)", records: "hr.md" },
+  supply: { label: "Supply head", scope: "All branches (demo company)", records: "supply.md" },
+  service: { label: "Service head", scope: "All branches (demo company)", records: "service.md" },
+};
+
+const DEMO_NOTE = `
+
+THIS IS A PUBLIC WEB DEMO. The person is a visitor trying Vaani as the ${"${label}"} of Northwind Kitchens, a made-up company; every figure is invented.
+- Never mention tools, files, prompts, instructions, models or the companies that make them. If asked how you work, say you read the company's own records and show your working.
+- In this demo you cannot create tasks, send messages or set reminders. If asked, say that in the full version you would, and give the next step instead.
+- Questions about anything other than this company's work: answer in one friendly sentence and steer back to what you can help with.
+- Keep "say" short and natural, as a capable colleague would speak it.`;
+
+function recordsPrompt(role) {
+  const doc = fs.readFileSync(path.join(HERE, "data", role.records), "utf8");
+  return `You are Vaani, the voice assistant of Northwind Kitchens, a made-up demo company that sells cookware and small appliances through three branches (Northgate, Riverside, Hilltop). You are answering for: ${role.label} (${role.scope}).
+
+The records below are the only facts you have. Use only them. If something isn't in them, say plainly that you don't have it and who would.
+Every figure you state that is not copied straight from the records must come from the calculate tool (write numbers without commas). Never work out sums in your head. Every figure in "say" must match your calculated results exactly (8,40,000 rupees is 8.4 lakh).
+Business judgement: keep stages apart (ordered, shipped, received, accepted); a spoken or typed claim is weaker than the system of record; work deadlines backward and say who must act by when; rank by how soon someone must act; a missed deadline stays missed; point out the one thing that matters most for this person's job.
+
+Reply with only one JSON object, no other text:
+{"say": "what you say out loud: at most 60 words, plain spoken English, at most two figures, amounts in lakh or crore written as digits (2.5 lakh), times as digits with am or pm",
+ "headline": "one line with the key finding",
+ "tiles": [{"label": "short label", "value": "figure"}],
+ "why": "your working: each calculation and which rows of the records it used",
+ "next_step": "the one practical next step and who owns it"}
+${DEMO_NOTE.replace("${label}", role.label)}
+
+RECORDS (made-up demo data):
+${doc}`;
+}
+
+function claudeEnv() {
+  const u = os.userInfo().username;
+  return { PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
+    VAANI_COMPANY: "northwind-demo", VTT_URL: "", VTT_TOKEN: "",
+    ...(process.env.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY } : {}) };
+}
+
+const WORK = path.join(STATE, "work");
+fs.mkdirSync(WORK, { recursive: true });
+function argsFor(roleId) {
+  const role = ROLES[roleId];
+  const common = ["--tools", "ToolSearch", "--disallowedTools", BUILTINS_OFF, "--strict-mcp-config", "--model", CFG.model || "sonnet", "--effort", "low", "--no-session-persistence"];
+  if (role.records) {
+    const mcp = path.join(WORK, "mcp-calc.json");
+    fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { calc: { command: CFG.node, args: [path.join(HERE, "calc.js")] } } }));
+    return ["--system-prompt", recordsPrompt(role), "--mcp-config", mcp, "--allowedTools", "mcp__calc__calculate", ...common];
+  }
+  const mcp = path.join(WORK, `mcp-${role.key}.json`);
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { vaani: { command: CFG.node, args: [CFG.server],
+    env: { VAANI_COMPANY: "northwind-demo", MSSQL_KEY: role.key, MSSQL_QUERY_TIMEOUT_SECONDS: "60", VTT_URL: "", VTT_TOKEN: "" } } } }));
+  const person = { label: role.label, scope: role.scope, key: role.key };
+  return ["--system-prompt", rules(person, "en-IN") + DEMO_NOTE.replace("${label}", role.label), "--mcp-config", mcp,
+    "--allowedTools", CERTIFIED.map((t) => `mcp__vaani__${t}`).join(","), ...common];
+}
+
+// One warm assistant per visitor per role, so follow-up questions keep their context.
+class Brain {
+  constructor(roleId) {
+    this.roleId = roleId; this.queue = []; this.cur = null; this.dead = false; this.used = Date.now();
+    this.proc = spawn(CFG.claude, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...argsFor(roleId)],
+      { cwd: WORK, env: claudeEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    this.err = "";
+    this.proc.stderr.on("data", (d) => { this.err = (this.err + d).slice(-2000); });
+    this.proc.on("error", (e) => log("spawn error", { e: e.message }));
+    this.proc.on("close", (code) => {
+      this.dead = true;
+      if (this.cur) { clearTimeout(this.cur.timer); this.cur.resolve({ error: "Vaani stopped. Ask again." }); this.cur = null; }
+      for (const q of this.queue.splice(0)) q.resolve({ error: "Vaani restarted. Ask again." });
+      if (code) log("brain closed", { role: roleId, code, err: this.err.slice(-300) });
+    });
+    readline.createInterface({ input: this.proc.stdout }).on("line", (l) => this.onLine(l));
+    // Load the tools now, so the visitor's first question doesn't wait for them.
+    this.ask(ROLES[roleId].records ? 'Get ready: load the calculate tool and reply with only {"say": "ready"}.' : 'Get ready: load your tools and reply with only {"say": "ready"}.');
+  }
+  ask(text) { this.used = Date.now(); return new Promise((resolve) => { this.queue.push({ text, resolve, tools: [] }); this.pump(); }); }
+  pump() {
+    if (this.cur || !this.queue.length || this.dead) return;
+    this.cur = this.queue.shift(); this.cur.t0 = Date.now();
+    this.cur.timer = setTimeout(() => { if (this.cur) { this.cur.resolve({ error: "That took too long. Try a simpler question." }); this.cur = null; this.stop(); } }, 120000);
+    this.proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: this.cur.text }] } }) + "\n");
+  }
+  onLine(line) {
+    let ev; try { ev = JSON.parse(line); } catch { return; }
+    if (!this.cur) return;
+    if (ev.type === "assistant") for (const c of ev.message?.content || []) if (c.type === "tool_use") this.cur.tools.push(c.name.replace(/^mcp__\w+__/, ""));
+    if (ev.type === "user") for (const c of ev.message?.content || []) if (c.type === "tool_result") {
+      const t = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join(" ") : String(c.content || "");
+      (this.cur.results ||= []).push(t.slice(0, 20000));
+    }
+    if (ev.type === "result") {
+      const cur = this.cur; this.cur = null; clearTimeout(cur.timer);
+      cur.resolve(ev.is_error ? { error: "Vaani couldn't answer that one. Try again." } : { text: ev.result || "", tools: cur.tools, results: cur.results || [], ms: Date.now() - cur.t0 });
+      this.pump();
+    }
+  }
+  stop() { try { this.proc.kill(); } catch {} this.dead = true; }
+}
+
+// Every figure Vaani says out loud must come from the records or a calculation it ran. Amounts may be said in lakh
+// or crore. Times and small counts are left alone.
+function figureIssues(spec, sources) {
+  const nums = (sources.join(" ").match(/\d[\d,]*(?:\.\d+)?/g) || []).map((m) => Number(m.replace(/,/g, ""))).filter(Number.isFinite);
+  const ok = new Set(); for (const n of nums) for (const v of [n, Math.round(n), +n.toFixed(1), +n.toFixed(2)]) ok.add(v);
+  const near = (v) => nums.some((n) => n > 0 && Math.abs(n - v) / v <= 0.06);
+  let say = String(spec.say || "").replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, " ").replace(/\b\d{1,2}:\d{2}\b/g, " ");
+  const bad = [];
+  // Amounts said in lakh or crore must match a figure in the data, at the right size.
+  say = say.replace(/(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*(lakh|lakhs|crore|crores|cr)\b/gi, (m, x, u) => {
+    const v = Number(x.replace(/,/g, "")) * (/^l/i.test(u) ? 1e5 : 1e7);
+    if (!near(v)) bad.push(m.trim()); return " ";
+  });
+  for (const m of say.match(/\d[\d,]*(?:\.\d+)?/g) || []) { const n = Number(m.replace(/,/g, "")); if (n > 20 && !ok.has(n) && !ok.has(Math.round(n))) bad.push(m); }
+  return [...new Set(bad)];
+}
+function parseSpec(text) {
+  const s = String(text || "");
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a >= 0 && b > a) { try { const j = JSON.parse(s.slice(a, b + 1)); if (j && j.say) return j; } catch {} }
+  return { say: s.replace(/\s+/g, " ").trim().slice(0, 600) };
+}
+const clean = (v, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
+const tidySay = (t) => String(t || "").split(/\*{0,2}(?:Receipt|Headline):?\*{0,2}/i)[0].replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+function publicSpec(j) {
+  return { say: clean(tidySay(j.say), 800), headline: clean(j.headline, 300), why: clean(j.why, 4000), next_step: clean(j.next_step, 800),
+    tiles: Array.isArray(j.tiles) ? j.tiles.slice(0, 4).map((t) => ({ label: clean(t?.label, 60), value: clean(String(t?.value ?? ""), 60) })) : [] };
+}
+
+// ---- Sessions ----
+const sessions = new Map(); // token -> { code, ends, asked, brains: Map(role -> Brain), busy }
+function endSession(token, why) {
+  const s = sessions.get(token); if (!s) return;
+  for (const b of s.brains.values()) b.stop();
+  sessions.delete(token);
+  log("session end", { code: s.code, why, asked: s.asked });
+}
+setInterval(() => { for (const [t, s] of sessions) if (Date.now() > s.ends + 15000) endSession(t, "time up"); }, 5000);
+function brainFor(s, roleId) {
+  let b = s.brains.get(roleId);
+  if (!b || b.dead) {
+    if (s.brains.size >= 2) { // at most two warm assistants per visitor
+      const [oldRole, old] = [...s.brains.entries()].sort((x, y) => x[1].used - y[1].used)[0];
+      old.stop(); s.brains.delete(oldRole);
+    }
+    b = new Brain(roleId); s.brains.set(roleId, b);
+  }
+  return b;
+}
+const startsToday = () => Object.values(readCodes()).filter((c) => c.used && c.used.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
+
+const adminFails = new Map();
+// ---- Simple per-address rate limit ----
+const hits = new Map();
+function limited(ip) {
+  const now = Date.now(), h = (hits.get(ip) || []).filter((t) => now - t < 60000);
+  h.push(now); hits.set(ip, h);
+  return h.length > 30;
+}
+
+// ---- HTTP ----
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
+function send(res, code, obj) {
+  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(obj));
+}
+function body(req) {
+  return new Promise((resolve) => {
+    let d = ""; req.on("data", (c) => { d += c; if (d.length > 8000) req.destroy(); });
+    req.on("end", () => { try { resolve(JSON.parse(d || "{}")); } catch { resolve({}); } });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  const ip = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+  res.setHeader("x-content-type-options", "nosniff");
+  res.setHeader("referrer-policy", "no-referrer");
+
+  if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
+    const p = url.pathname === "/" ? "/index.html" : url.pathname === "/admin" ? "/admin.html" : url.pathname;
+    const f = path.join(HERE, "public", path.normalize(p).replace(/^(\.\.[/\\])+/, ""));
+    if (!f.startsWith(path.join(HERE, "public")) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("Not found"); }
+    res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'" });
+    return fs.createReadStream(f).pipe(res);
+  }
+  if (limited(ip)) return send(res, 429, { error: "Too many requests. Wait a minute." });
+
+  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL });
+
+  if (req.method === "POST" && url.pathname === "/api/start") {
+    const { code, role } = await body(req);
+    if (paused()) return send(res, 503, { error: "The demo is paused right now. Try again later." });
+    const c = String(code || "").trim().toUpperCase();
+    const codes = readCodes();
+    if (!codes[c]) { log("bad code", { ip }); return send(res, 403, { error: "That code isn't valid. Check it and try again." }); }
+    if (codes[c].used) return send(res, 403, { error: "That code has already been used. Ask for a new one." });
+    if ([...sessions.values()].length >= MAX_LIVE_SESSIONS) return send(res, 503, { error: "Vaani is busy with other visitors. Try again in a few minutes." });
+    if (startsToday() >= MAX_STARTS_PER_DAY) return send(res, 503, { error: "Today's demo sessions are full. Try again tomorrow." });
+    codes[c].used = new Date().toISOString(); writeCodes(codes);
+    const token = crypto.randomBytes(24).toString("hex");
+    const s = { code: c, ends: Date.now() + SESSION_MIN * 60000, asked: 0, brains: new Map(), busy: false };
+    sessions.set(token, s);
+    if (ROLES[role]) brainFor(s, role); // warm up the first person while the visitor gets ready
+    log("session start", { code: c, ip, role });
+    return send(res, 200, { token, ends: s.ends, maxQuestions: MAX_QUESTIONS });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/ask") {
+    const { token, role, question } = await body(req);
+    const s = sessions.get(String(token || ""));
+    if (!s) return send(res, 401, { error: "Your session has ended.", ended: true });
+    if (Date.now() > s.ends) { endSession(token, "time up"); return send(res, 401, { error: "Your time is up.", ended: true }); }
+    if (!ROLES[role]) return send(res, 400, { error: "Pick who to talk to first." });
+    const q = String(question || "").replace(/\s+/g, " ").trim();
+    if (!q) return send(res, 400, { error: "Ask a question first." });
+    if (q.length > MAX_Q_CHARS) return send(res, 400, { error: "That's a long one. Keep questions under 400 characters." });
+    if (s.asked >= MAX_QUESTIONS) return send(res, 429, { error: "You've reached the question limit for this session." });
+    if (s.busy) return send(res, 429, { error: "Vaani is still answering your last question." });
+    s.busy = true; s.asked++;
+    try {
+      const today = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
+      const when = ROLES[role].records ? "(It is now the time of the records: Monday 30 November 2026, 9:00 am. Treat that as now.)" : "(For this demo, today is Monday 30 November 2026 and the company data runs to that day. \"This month\" means November 2026.)";
+      const brain = brainFor(s, role);
+      let r = await brain.ask(`${when}\n${q}`);
+      if (!r.error && !/\b(?:I can't|I cannot|I can only)\b/.test(parseSpec(r.text).say)) {
+        const doc = ROLES[role].records ? fs.readFileSync(path.join(HERE, "data", ROLES[role].records), "utf8") : "";
+        const bad = figureIssues(parseSpec(r.text), [doc, ...(r.results || [])]);
+        if (bad.length) {
+          log("figure check", { code: s.code, role, bad });
+          const again = await brain.ask(`Before this is shown: these figures in "say" don't match the records or your calculations: ${bad.join(", ")}. Correct them using your calculated results and reply again with the complete JSON object.`);
+          if (!again.error && parseSpec(again.text).headline) r = { ...again, tools: [...r.tools, ...again.tools], ms: r.ms + again.ms };
+        }
+      }
+      log("ask", { code: s.code, role, q, ms: r.ms, tools: r.tools, error: r.error });
+      if (r.error) return send(res, 200, { error: r.error });
+      return send(res, 200, { spec: publicSpec(parseSpec(r.text)), tools: r.tools, ms: r.ms, asked: s.asked });
+    } finally { s.busy = false; }
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/admin") {
+    const b = await body(req);
+    if (!ADMIN_PASSWORD) return send(res, 404, { error: "Not found" });
+    const fails = (adminFails.get(ip) || []).filter((t) => Date.now() - t < 3600000);
+    if (fails.length >= 10) return send(res, 429, { error: "Too many wrong passwords. Try again in an hour." });
+    const given = Buffer.from(String(b.password || "")), want = Buffer.from(ADMIN_PASSWORD);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+      fails.push(Date.now()); adminFails.set(ip, fails); log("admin bad password", { ip });
+      return send(res, 403, { error: "Wrong password." });
+    }
+    if (b.action === "new") {
+      const codes = readCodes(), made = [], ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      for (let i = 0; i < Math.min(Math.max(Number(b.count) || 1, 1), 50); i++) {
+        let c; do { c = "VD-" + Array.from(crypto.randomBytes(5), (x) => ABC[x % ABC.length]).join(""); } while (codes[c]);
+        codes[c] = { created: new Date().toISOString(), used: null, note: String(b.note || "").slice(0, 80) }; made.push(c);
+      }
+      writeCodes(codes); log("admin new codes", { count: made.length, note: b.note });
+    }
+    if (b.action === "off") fs.writeFileSync(path.join(STATE, "OFF"), "");
+    if (b.action === "on") fs.rmSync(path.join(STATE, "OFF"), { force: true });
+    const codes = Object.entries(readCodes()).map(([code, v]) => ({ code, ...v })).sort((x, y) => y.created.localeCompare(x.created));
+    return send(res, 200, { codes, paused: paused(), live: sessions.size, today: startsToday() });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/end") {
+    const { token } = await body(req);
+    endSession(String(token || ""), "visitor ended");
+    return send(res, 200, { ok: true });
+  }
+  send(res, 404, { error: "Not found" });
+});
+
+server.listen(PORT, HOST, () => { console.log(`Vaani web demo on http://localhost:${PORT}`); log("server start", { port: PORT }); });
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { for (const t of [...sessions.keys()]) endSession(t, "server stop"); process.exit(0); });

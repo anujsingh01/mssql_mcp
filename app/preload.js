@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld("vaani", {
   listenStart: (lang, auto) => ipcRenderer.invoke("listen:start", lang, !!auto),
   listenStop: () => ipcRenderer.invoke("listen:stop"),
   onListen: on("listen:event"),
-  ask: (personId, question, history, lang, fresh, more = {}) => ipcRenderer.invoke("ask", { personId, question, history, lang, fresh, alt: more.alt || null, prev: more.prev || null }),
+  ask: (personId, question, history, lang, fresh, more = {}) => ipcRenderer.invoke("ask", { personId, question, history, lang, fresh, alt: more.alt || null, prev: more.prev || null, ctx: more.ctx || null, newConversation: !!more.newConversation }),
   warm: (personId) => ipcRenderer.invoke("brain:warm", personId),
   prepareBrief: (personId, question, lang) => ipcRenderer.invoke("brief:prepare", { personId, question, lang }),
   cancel: () => ipcRenderer.invoke("ask:cancel"),

@@ -19,5 +19,5 @@ export function finishCopy(db) {
   FROM fact f LEFT JOIN branch b ON b.code = f.b LEFT JOIN customer cu ON cu.code = f.c LEFT JOIN product pr ON pr.code = f.p;
   DROP TABLE IF EXISTS cube;
   CREATE TABLE cube AS SELECT d, org, branch, region, channel, segment, category, SUM(q) AS q, SUM(r) AS r FROM v GROUP BY d, org, branch, region, channel, segment, category;
-  CREATE INDEX IF NOT EXISTS fact_d ON fact (d); CREATE INDEX IF NOT EXISTS fact_c ON fact (c, d); CREATE INDEX cube_d ON cube (d);`);
+  CREATE INDEX IF NOT EXISTS fact_d ON fact (d); CREATE INDEX IF NOT EXISTS fact_c ON fact (c, d); CREATE INDEX IF NOT EXISTS fact_t ON fact (t, d); CREATE INDEX IF NOT EXISTS fact_p ON fact (p, d); CREATE INDEX cube_d ON cube (d);`);
 }

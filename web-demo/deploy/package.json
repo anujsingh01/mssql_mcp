@@ -1,0 +1,11 @@
+{
+  "name": "vaani-web-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dotenv": "^18.0.10",
+    "mssql": "^12.7.14",
+    "zod": "^4.6.7"
+  }
+}

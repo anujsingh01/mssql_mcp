@@ -1,0 +1,242 @@
+[
+ {
+  "n": 1,
+  "q": "kaun se dealer ka sale pichle mahine gir gaya hai",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 2,
+  "q": "which of my shops haven't ordered in like two months",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 3,
+  "q": "santosh super store ke baare mein batao jaldi, main andar ja raha hoon",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 4,
+  "q": "kala associates what do they usually buy",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 5,
+  "q": "best time to catch pathma sree for an order",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 6,
+  "q": "my top selling cookers this quarter",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 7,
+  "q": "which category is going down for me",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 8,
+  "q": "am I on track for target this month, how much per day do I need",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 9,
+  "q": "who all buy only pressure cookers from us",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 10,
+  "q": "which dealers should I hit this week",
+  "kind": "mixed",
+  "need": "payments,pending orders"
+ },
+ {
+  "n": 11,
+  "q": "give me the A B C split of my dealers",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 12,
+  "q": "which dealers are slipping away",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 13,
+  "q": "cooker lene wale dealers jo cookware nahi lete",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 14,
+  "q": "what should santhosh order today",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 15,
+  "q": "what did happy enterprises stop buying",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 16,
+  "q": "new launches which of my dealers picked them up fast",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 17,
+  "q": "pongal coming, what to stock and with whom",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 18,
+  "q": "how do I rank in Chennai among the sales guys",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 19,
+  "q": "who is due for an order this month but hasn't ordered",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 20,
+  "q": "yashwin enterprises growth this year",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 21,
+  "q": "kitna paisa baaki hai dealers pe",
+  "kind": "nodata",
+  "need": "payments"
+ },
+ {
+  "n": 22,
+  "q": "which dealers crossed their credit limit",
+  "kind": "nodata",
+  "need": "credit"
+ },
+ {
+  "n": 23,
+  "q": "is my order for star enterprises dispatched",
+  "kind": "nodata",
+  "need": "pending orders"
+ },
+ {
+  "n": 24,
+  "q": "depot mein 5 litre svachh hai kya",
+  "kind": "nodata",
+  "need": "depot stock"
+ },
+ {
+  "n": 25,
+  "q": "what's my incentive looking like",
+  "kind": "nodata",
+  "need": "incentives"
+ },
+ {
+  "n": 26,
+  "q": "which scheme is running now for dealers",
+  "kind": "nodata",
+  "need": "schemes"
+ },
+ {
+  "n": 27,
+  "q": "Hawkins is giving more margin, what are they offering",
+  "kind": "nodata",
+  "need": "competition"
+ },
+ {
+  "n": 28,
+  "q": "any complaints pending at G V home appliances",
+  "kind": "nodata",
+  "need": "service"
+ },
+ {
+  "n": 29,
+  "q": "when did I last visit kala associates",
+  "kind": "nodata",
+  "need": "visits"
+ },
+ {
+  "n": 30,
+  "q": "how much stock does santhosh have of the triply cooker",
+  "kind": "nodata",
+  "need": "dealer stock"
+ },
+ {
+  "n": 31,
+  "q": "give me a 1 minute pitch for svachh triply cooker for a small dealer",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 32,
+  "q": "dealer says prices went up, what do I tell him",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 33,
+  "q": "how do I convince a dealer to keep a demo unit",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 34,
+  "q": "write a short whatsapp to a dealer reminding about the festive order",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 35,
+  "q": "what should I check when I walk into a store",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 36,
+  "q": "tips to win back an unhappy dealer",
+  "kind": "talk",
+  "need": null
+ },
+ {
+  "n": 37,
+  "q": "weekly review banao mera",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 38,
+  "q": "which dealers are big in wedding season",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 39,
+  "q": "small orders too often, who",
+  "kind": "data",
+  "need": null
+ },
+ {
+  "n": 40,
+  "q": "compare santosh with similar dealers, what are they missing",
+  "kind": "data",
+  "need": null
+ }
+]

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vaani · Talk to your business</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="vg1" x1="0" y1="0" x2="0" y2="1"><stop offset=".35" stop-color="#ff6a13"/><stop offset="1" stop-color="#4a3f52"/></linearGradient>
+  <linearGradient id="vg2" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="#ff6a13"/><stop offset="1" stop-color="#2f3a5c"/></linearGradient>
+  <linearGradient id="vg3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a5a52"/><stop offset="1" stop-color="#0b4f9c"/></linearGradient>
+  <symbol id="vaani-mark" viewBox="0 0 41 36"><rect x="0" y="14" width="4" height="7" rx="2" fill="#ff6a13"/><rect x="7" y="9.5" width="4" height="16" rx="2" fill="#ff6a13"/><rect x="14.5" y="5" width="4" height="25" rx="2" fill="url(#vg1)"/><rect x="22" y="0" width="4" height="36" rx="2" fill="url(#vg2)"/><rect x="29.5" y="7.5" width="4" height="18" rx="2" fill="url(#vg3)"/><rect x="37" y="14" width="4" height="7" rx="2" fill="#ff6a13"/></symbol>
+</defs></svg>
+
+<header class="top">
+  <span class="brand"><svg class="vmark" aria-hidden="true"><use href="#vaani-mark"/></svg><span class="wordmark">Vaani</span></span>
+  <span class="pill">Demo company · made-up data</span>
+  <span class="sp"></span>
+  <span id="whopill" class="pill quiet" hidden></span>
+  <span id="timer" class="timer" hidden aria-live="polite"></span>
+</header>
+
+<main>
+  <!-- 1. Home -->
+  <section id="home" class="screen">
+    <h1>Talk to your business</h1>
+    <p class="lead">Pick a person. Vaani answers as their assistant, out loud, and shows how it worked each answer out.</p>
+    <p class="small">The company is Northwind Kitchens: made up for this demo, with a year and a half of sales, plus HR, supply and service records.</p>
+    <div id="roles" class="roles" role="radiogroup" aria-label="Who do you want to talk to?"></div>
+    <form id="startform" class="startrow">
+      <input id="code" autocomplete="off" spellcheck="false" placeholder="Your demo code, like VD-4K7QP" aria-label="Your demo code">
+      <button class="primary" type="submit" id="startbtn">Start talking</button>
+    </form>
+    <p id="starterr" class="err" role="alert"></p>
+    <p class="small" id="sessnote">Each code works once and gives you a 10-minute session. Your browser will ask to use the microphone.</p>
+  </section>
+
+  <!-- 2. Talking -->
+  <section id="talk" class="screen" hidden>
+    <div class="talkgrid">
+      <div>
+        <div class="microw">
+          <button id="mic" class="mic" aria-label="Hold a conversation: tap to speak">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
+          <div>
+            <p id="state" class="state">Tap the microphone and ask</p>
+            <p id="heard" class="heard"></p>
+          </div>
+        </div>
+        <div id="answer" class="answer" hidden>
+          <p id="headline" class="headline"></p>
+          <div id="tiles" class="tiles"></div>
+          <p id="say" class="say"></p>
+          <details id="working">
+            <summary>How I worked it out</summary>
+            <div id="why" class="why"></div>
+            <p id="next" class="next"></p>
+            <p id="meta" class="meta"></p>
+          </details>
+        </div>
+        <form id="typeform" class="startrow">
+          <input id="typed" maxlength="400" placeholder="Or type a question" aria-label="Type a question">
+          <button type="submit">Ask</button>
+        </form>
+        <p id="askerr" class="err" role="alert"></p>
+      </div>
+      <aside class="side">
+        <p class="sidehead">Talking to</p>
+        <div id="switch" class="switch"></div>
+        <p class="sidehead">Try asking</p>
+        <div id="tries"></div>
+        <p class="small">Or ask anything in your own words.</p>
+        <button id="endbtn" class="linkish">End session</button>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 3. Time's up -->
+  <section id="end" class="screen center" hidden>
+    <span class="brand big"><svg class="vmark" aria-hidden="true"><use href="#vaani-mark"/></svg><span class="wordmark">Vaani</span></span>
+    <h1 id="endtitle">That's your 10 minutes</h1>
+    <p id="endsummary" class="lead"></p>
+    <p class="lead">Want Vaani on your own company's data?</p>
+    <a class="primary" id="bookbtn" href="mailto:?subject=Vaani%20full%20demo">Book a full demo</a>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

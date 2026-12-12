@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Vaani demo · codes</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top"><span class="brand"><span class="wordmark">Vaani</span></span><span class="pill">Demo codes</span></header>
+<main>
+  <section id="login">
+    <h1>Demo codes</h1>
+    <form id="loginform" class="startrow"><input id="pw" type="password" placeholder="Admin password" aria-label="Admin password" autocomplete="current-password"><button class="primary" type="submit">Open</button></form>
+    <p id="loginerr" class="err" role="alert"></p>
+  </section>
+  <section id="panel" hidden>
+    <p id="stats" class="lead"></p>
+    <form id="newform" class="startrow">
+      <input id="note" placeholder="Who is it for, like Acme Ltd" aria-label="Who the codes are for">
+      <input id="count" type="number" min="1" max="50" value="1" aria-label="How many codes" style="max-width:90px;flex:none">
+      <button class="primary" type="submit">Make codes</button>
+    </form>
+    <p class="small">Each code works once and gives a 10-minute session. Copy the link and send it to the person.</p>
+    <p><button id="pause" type="button" class="linkish"></button></p>
+    <div id="list"></div>
+  </section>
+</main>
+<script src="admin.js"></script>
+</body></html>

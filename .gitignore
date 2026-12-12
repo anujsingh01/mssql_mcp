@@ -8,3 +8,10 @@ eval/results/
 docs/voice-samples/
 eval/live/audio/
 models/
+.DS_Store
+# Web demo: generated build, local sessions/codes, packed zip
+web-demo/build/
+web-demo/state/
+web-demo/*.zip
+# Baseline raw runs hold real answers and numbers
+eval/baseline-*/

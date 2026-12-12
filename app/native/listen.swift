@@ -13,6 +13,10 @@
 // the app decides whether that is the person cutting in and sends "barge": playback stops and the turn goes on
 // like --auto listening. "end" means nothing more will be played ({"type":"done"} once it has finished);
 // "hush" stops at once. Each file prints {"type":"played","file":...} when it has been heard.
+// "--vad": what is heard also goes out on file descriptor 3 as 16 kHz 16-bit mono, for a speech detector in the app
+// (Silero) that answers on stdin with "voice 1" / "voice 0". Once it has answered, its judgement replaces the
+// loudness rule: music, a TV or a fan no longer count as a voice, and a soft voice is not missed. "duck 1" / "duck 0"
+// lowers and restores Vaani's voice (someone may be starting to talk over it).
 import Foundation
 import AVFoundation
 import Speech
@@ -97,6 +101,13 @@ var lastVoice = Date()
 var noiseFloor: Float = 0.003
 var voicedSeconds: Double = 0 // how much of this turn sounded like a voice, even if no words were recognised
 let voiceLock = NSLock()
+let vadOn = args.contains("--vad")
+var vadSeen = false        // the detector has answered at least once: trust it instead of loudness
+var vadSpeech = false
+var vadConverter: AVAudioConverter?
+let vadOut = FileHandle(fileDescriptor: 3, closeOnDealloc: false)
+let vadQueue = DispatchQueue(label: "vad-out")
+var playGain: Float = 1.0  // lowered while someone may be talking over Vaani
 var startedAt = Date()
 
 // A sentence that ends on a word like "about" or "the", or is only a word or two, is not finished yet:
@@ -199,7 +210,8 @@ let renderCB: AURenderCallback = { _, _, _, _, frames, data in
   var done: [String] = []
   playLock.lock()
   let n = min(Int(frames), playQ.count - playPos)
-  if n > 0 { playQ.withUnsafeBufferPointer { q in out.update(from: q.baseAddress! + playPos, count: n) }; playPos += n }
+  if n > 0 { playQ.withUnsafeBufferPointer { q in out.update(from: q.baseAddress! + playPos, count: n) }; playPos += n
+    let g = playGain; if g < 0.999 { for i in 0..<n { out[i] *= g } } }
   if n < Int(frames) { (out + max(n, 0)).update(repeating: 0, count: Int(frames) - max(n, 0)) }
   while let m = playMarks.first, m.end <= playPos { done.append(m.file); playMarks.removeFirst() }
   if playPos >= playQ.count && !playQ.isEmpty { playQ = []; playPos = 0 }
@@ -257,8 +269,20 @@ func heardBuffer(_ buf: AVAudioPCMBuffer, _ format: AVAudioFormat) {
     let rms = (sum / Float(n)).squareRoot()
     voiceLock.lock()
     if rms < noiseFloor * 2 { noiseFloor = noiseFloor * 0.98 + rms * 0.02 } else { noiseFloor = min(noiseFloor * 1.001, 0.05) }
-    if rms > max(noiseFloor * 3.5, 0.006) { lastVoice = Date(); voicedSeconds += Double(buf.frameLength) / buf.format.sampleRate }
+    if vadSeen { if vadSpeech { lastVoice = Date(); voicedSeconds += Double(buf.frameLength) / buf.format.sampleRate } }
+    else if rms > max(noiseFloor * 3.5, 0.006) { lastVoice = Date(); voicedSeconds += Double(buf.frameLength) / buf.format.sampleRate }
     voiceLock.unlock()
+  }
+  if let vc = vadConverter, let vo = AVAudioPCMBuffer(pcmFormat: recFormat, frameCapacity: AVAudioFrameCount(Double(buf.frameLength) * 16000 / format.sampleRate) + 64) {
+    var fedV = false, errV: NSError?
+    vc.convert(to: vo, error: &errV) { _, status in
+      if fedV { status.pointee = .noDataNow; return nil }
+      fedV = true; status.pointee = .haveData; return buf
+    }
+    if vo.frameLength > 0 {
+      let data = Data(bytes: vo.int16ChannelData![0], count: Int(vo.frameLength) * 2)
+      vadQueue.async { try? vadOut.write(contentsOf: data) } // never block the audio thread
+    }
   }
   guard let c = recConverter, recFile != nil || (duplex && !inTurn) else { return }
   let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / format.sampleRate) + 64
@@ -282,11 +306,13 @@ func heardBuffer(_ buf: AVAudioPCMBuffer, _ format: AVAudioFormat) {
 func start() {
   if duplex {
     if recordPath != nil { recConverter = AVAudioConverter(from: vpFormat, to: recFormat) }
+    if vadOn { vadConverter = AVAudioConverter(from: vpFormat, to: recFormat) }
     startVoiceProcessing()
   } else {
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     if recordPath != nil { recConverter = AVAudioConverter(from: format, to: recFormat) }
+    if vadOn { vadConverter = AVAudioConverter(from: format, to: recFormat) }
     openRecording()
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in heardBuffer(buf, format) }
     engine.prepare()
@@ -356,6 +382,9 @@ Thread.detachNewThread {
   while let line = readLine() {
     let cmd = line.trimmingCharacters(in: .whitespaces)
     if cmd == "stop" { break }
+    if cmd == "voice 1" || cmd == "voice 0" { voiceLock.lock(); vadSeen = true; vadSpeech = cmd == "voice 1"; if vadSpeech { lastVoice = Date() }; voiceLock.unlock(); continue }
+    if cmd == "duck 1" { playGain = 0.3; continue }
+    if cmd == "duck 0" { playGain = 1.0; continue }
     if !duplex { continue }
     if cmd.hasPrefix("play ") {
       let rest = String(cmd.dropFirst(5)), parts = rest.split(separator: "\t", maxSplits: 1).map(String.init)

@@ -22,7 +22,7 @@ fs.mkdirSync(CO_DIR, { recursive: true });
 if (PACK.id === "ttk-prestige") for (const f of fs.readdirSync(app.getPath("userData")).filter((f) => /^(feedback\.jsonl|training-examples\.jsonl|cases\.sqlite|finance-service-state\.json|pins-.*\.json)$/.test(f))) {
   try { if (!fs.existsSync(path.join(CO_DIR, f))) fs.renameSync(path.join(app.getPath("userData"), f), path.join(CO_DIR, f)); } catch {}
 }
-const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual", "customer_history", "daily_sales"];
+const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast", "target_progress", "budget_vs_actual", "customer_history", "dealer_list", "dealer_snapshot", "category_mix", "cross_sell", "new_launches", "season_plan", "rep_rank", "search_documents", "daily_sales"];
 const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task", "check_late_tasks", "org_chart", "suggest_owner",
   "project_evidence", "find_project_member", "create_project_task", "project_tasks", "reassign_project_task"];
 const BUILTINS_OFF = "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite,MultiEdit";
@@ -230,6 +230,26 @@ function hearing(send, lang) {
     done: () => finalDone, // the last words (after Whisper) come before "ended"
   };
 }
+// ---------- is that a human voice? Silero on this Mac (../src/vad.js) ----------
+// The mic helper sends what it hears to a small speech detector; its "speech started / stopped" replaces the
+// loudness rule for ending a turn, and lets Vaani lower its voice the moment someone starts talking over it.
+const VAD_MODEL = path.join(path.dirname(CFG.server), "../models/vad/silero_vad.onnx");
+const vadOn = () => !process.env.VAANI_NOVAD && fs.existsSync(VAD_MODEL);
+function withVad(proc, onChange) {
+  if (!proc.stdio[3]) return;
+  const w = spawn(CFG.node, [path.join(path.dirname(CFG.server), "vad.js")], { stdio: ["pipe", "pipe", "pipe"] });
+  proc.stdio[3].on("error", () => {}); w.stdin.on("error", () => {}); w.on("error", (err) => log("vad error", err.message));
+  proc.stdio[3].pipe(w.stdin);
+  readline.createInterface({ input: w.stdout }).on("line", (l) => {
+    const [s, ms] = l.split(" ");
+    try { if (proc.exitCode === null) proc.stdin.write(`voice ${s}\n`); } catch {}
+    log("vad", { speech: s === "1", ms: Number(ms) }); onChange?.(s === "1", Number(ms));
+  });
+  w.stderr.on("data", (d) => log("vad", String(d).slice(0, 200)));
+  proc.on("exit", () => { try { w.kill(); } catch {} });
+}
+const vadArgs = () => (vadOn() ? ["--vad"] : []);
+const helperStdio = () => ["pipe", "pipe", "pipe", vadOn() ? "pipe" : "ignore"];
 const helperExtra = (wav) => [...(fs.existsSync(WORDS) ? ["--words", WORDS] : []), ...(WHISPER.model ? ["--record", wav] : [])];
 ipcMain.handle("listen:start", (e, lang, auto) => {
   if (listener) return true;
@@ -240,7 +260,8 @@ ipcMain.handle("listen:start", (e, lang, auto) => {
   // 2.3 seconds, and a sentence that stops on "about", "the", "ka"… waits 4.8); 8 seconds of silence ends listening.
   // Someone who was only taking a breath is caught by the joining of words said after a pause (renderer.js).
   const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
-  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.0", "8"] : [lang]), ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
+  listener = spawn(HELPER, [...(auto ? [lang, "--auto", "1.0", "8"] : [lang]), ...helperExtra(wav), ...vadArgs()], { stdio: helperStdio() });
+  withVad(listener);
   const hear = hearing(send, lang);
   readline.createInterface({ input: listener.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } hear.line(m); });
   listener.on("error", (err) => send({ type: "error", message: `The voice helper did not start: ${err.message}` }));
@@ -265,19 +286,31 @@ function startDuplex(e, lang) {
   if (!LANG_NAMES[lang]) lang = "en-IN";
   const send = (m) => { log("voice", m); if (!e.sender.isDestroyed()) e.sender.send("listen:event", m); };
   const wav = path.join(app.getPath("temp"), `vaani-heard-${process.pid}-${Date.now()}.wav`);
-  const proc = spawn(HELPER, [lang, "--auto", "1.0", "8", "--duplex", ...helperExtra(wav)], { stdio: ["pipe", "pipe", "pipe"] });
-  const d = duplex = { proc, waits: new Map(), barged: false, dead: false, said: "", hear: hearing(send, lang) };
+  const proc = spawn(HELPER, [lang, "--auto", "1.0", "8", "--duplex", ...helperExtra(wav), ...vadArgs()], { stdio: helperStdio() });
+  const d = duplex = { proc, waits: new Map(), barged: false, dead: false, said: "", hear: hearing(send, lang), voiceAt: 0, ducked: false, pieces: [] };
+  // Someone starts speaking while Vaani talks: lower Vaani's voice at once, like a person who hears they are being
+  // interrupted; full stop comes when their words show it is really them (barge), else the voice comes back.
+  withVad(proc, (speaking) => {
+    if (d.barged || d.dead) return;
+    const unduck = () => { if (d.ducked) { d.ducked = false; try { proc.stdin.write("duck 0\n"); } catch {} } };
+    // At most 1.2 seconds per start of speech: in a room where others are talking, Vaani does not stay quiet.
+    if (speaking) { d.voiceAt = Date.now(); if (d.waits.size && !d.ducked && !d.duckSpent) { d.ducked = d.duckSpent = true; try { proc.stdin.write("duck 1\n"); } catch {} clearTimeout(d.duckTimer); d.duckTimer = setTimeout(() => { if (!d.barged) unduck(); }, 1200); } }
+    else { d.duckSpent = false; clearTimeout(d.duckTimer); unduck(); }
+  });
   log("duplex start", lang);
   readline.createInterface({ input: proc.stdout }).on("line", (l) => {
     let m; try { m = JSON.parse(l); } catch { return; }
-    if (m.type === "played") { const w = d.waits.get(m.file); if (w) { d.waits.delete(m.file); w(m.ok !== "0"); } return; }
+    if (m.type === "played") { if (m.ok !== "0") { const pc = d.pieces.find((x) => x.file === m.file); if (pc) pc.heard = true; } const w = d.waits.get(m.file); if (w) { d.waits.delete(m.file); w(m.ok !== "0"); } return; }
     if (m.type === "done" || m.type === "barging" || m.type === "ready" && !d.barged) return;
     if (m.type === "error") { log("duplex error", m.message); return; }
     if (m.talking) {
       if (d.barged) return;
       if (!VoiceLogic.isCuttingIn(m.text, d.said, 2)) /* echo-cancelled, so two new words are enough */ { if (m.text !== d.lastHeard) log("duplex heard", m.text.slice(-120)); d.lastHeard = m.text; return; } // Vaani hearing itself
       d.barged = true; proc.stdin.write("barge\n");
-      log("barge", { heard: m.text });
+      // What the person actually heard before cutting in: the next answer should not assume they heard the rest.
+      const heardText = d.pieces.filter((x) => x.heard).map((x) => x.text).join(" ").trim(), missed = d.pieces.filter((x) => !x.heard).map((x) => x.text).join(" ").trim();
+      if (missed) cutOff.set(currentPerson, { heard: heardText.slice(-400), missed: missed.slice(0, 400), at: Date.now() });
+      log("barge", { heard: m.text, ms_since_voice: d.voiceAt ? Date.now() - d.voiceAt : null, ducked: d.ducked });
       // Vaani stops at once and drops what was queued; the screen is told it is listening, then that speech ended.
       speakSeq++; chain = Promise.resolve(); queued = 0;
       for (const w of d.waits.values()) w(false); d.waits.clear();
@@ -302,7 +335,7 @@ function startDuplex(e, lang) {
 function playDuplex(d, file, text) {
   return new Promise((resolve) => {
     if (d.dead || d.barged) return resolve(false);
-    d.waits.set(file, resolve); d.said += " " + text;
+    d.waits.set(file, resolve); d.said += " " + text; d.pieces.push({ file, text, heard: false });
     try { d.proc.stdin.write(`play ${file}\t${text.replace(/[\t\n]+/g, " ")}\n`); } catch { d.waits.delete(file); resolve(false); }
   });
 }
@@ -369,7 +402,7 @@ function streamDuplex(d, text, v, around) {
     if (d.dead || d.barged) return resolve(false);
     const pcm = path.join(app.getPath("temp"), `vaani-stream-${process.pid}-${Date.now()}.pcm`);
     fs.writeFileSync(pcm, "");
-    d.waits.set(pcm, (ok) => { fs.rm(pcm, () => {}); resolve(ok); }); d.said += " " + text;
+    d.waits.set(pcm, (ok) => { fs.rm(pcm, () => {}); resolve(ok); }); d.said += " " + text; d.pieces.push({ file: pcm, text, heard: false });
     try { d.proc.stdin.write(`pcm ${pcm}\t${text.replace(/[\t\n]+/g, " ")}\n`); } catch { d.waits.delete(pcm); return resolve(false); }
     let bytes = 0;
     try {
@@ -649,6 +682,7 @@ const PHRASES = {
     question: () => ["Let me check that for you.", "Sure, one moment.", "Got it, pulling the numbers now.", "Okay, looking into it."],
     brief: () => [`${greeting("en")} Let me pull together your brief.`],
     hold: () => ["Still going through the numbers.", "Almost there.", "Just checking one more thing."],
+    chat: () => ["Hmm, good question.", "Let me think.", "Hmm."],
     thanks: () => ["You're welcome! I'm here whenever you need me."],
     bye: () => ["Okay, talk to you soon. Bye!"],
   },
@@ -656,6 +690,7 @@ const PHRASES = {
     question: (g) => g === "male" ? ["ज़रूर, मैं अभी देखता हूँ।", "एक पल, आंकड़े निकाल रहा हूँ।", "ठीक है, देखता हूँ।"] : ["ज़रूर, मैं अभी देखती हूँ।", "एक पल, आंकड़े निकाल रही हूँ।", "ठीक है, देखती हूँ।"],
     brief: (g) => [`${greeting("hi")} आपकी आज की रिपोर्ट तैयार ${g === "male" ? "कर रहा" : "कर रही"} हूँ।`],
     hold: (g) => [`बस एक पल, आंकड़े देख ${g === "male" ? "रहा" : "रही"} हूँ।`, "बस थोड़ा और।"],
+    chat: (g) => ["हम्म, अच्छा सवाल है।", `एक सेकंड, सोचती हूँ।`.replace("सोचती", g === "male" ? "सोचता" : "सोचती")],
     thanks: () => ["आपका स्वागत है! जब ज़रूरत हो, बुला लीजिए।"],
     bye: () => ["ठीक है, फिर मिलते हैं।"],
   },
@@ -680,7 +715,7 @@ async function makeClip(v, text) {
 /** Record every phrase for this language and voice in the background, so they play instantly later. */
 async function prepareClips(lang, gender) {
   const v = voiceFor(lang, gender);
-  for (const kind of ["question", "brief", "hold", "thanks", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
+  for (const kind of ["question", "brief", "hold", "chat", "thanks", "bye"]) for (const t of PHRASES[lang]?.[kind](gender) || []) await makeClip(v, t);
 }
 ipcMain.handle("voice:prepare", (_e, lang, gender) => {
   prepareClips(lang, gender);
@@ -990,6 +1025,142 @@ class Tidy {
   }
   stop() { this.dead = true; try { this.proc.kill(); } catch {} }
 }
+// ---------- the conversation lane: Vaani talks things through like a person ----------
+// Anything that is not a question for fresh business figures (advice, opinions, preparing for a review, explaining,
+// small talk beyond a greeting) goes to a warm session of a thoughtful model that knows the business, today's key
+// numbers, the Today items and the conversation so far. It streams: the first sentence is spoken as soon as it is
+// written. When an answer needs figures it does not have, it says ROUTE:DATA and the question goes to the brain.
+const CHAT_RULES = (person) => {
+  let memory = ""; try { memory = fs.readFileSync(PACK.file("business-context.md"), "utf8"); } catch {}
+  return `You are Vaani, the voice colleague of ${PACK.company.name} (${PACK.company.description || "a company"}), talking by voice with ${person.label} (${person.scope}).
+Talk like a sharp, warm, experienced colleague who thinks: work out what they really need, give your view and the reason behind it, and ask one short question back when it helps. Remember everything said in this conversation.
+Spoken replies, heard not read: 2 or 3 short sentences, 45 words at most, one idea per sentence. When there is more to say, give the most important point and offer the rest ("there are two more, shall I go on?"). At most one question back, at the end. Speak natural Indian English (or Hindi as they speak it), contractions, no lists, no markdown, no emojis, no greetings unless greeted.
+Memory: "Remembered from earlier days" lines are what this person told you before; use them naturally when they matter (never recite them all). When they tell you something worth keeping beyond today (a plan with a date, how they like answers, what they look after, a colleague they work with), end your reply with one extra line: REMEMBER: <the fact in a few words, third person, with the date as YYYY-MM-DD if it has one>. When they ask you to forget something, end with FORGET: <words naming it>, or FORGET: ALL for everything. These lines are never spoken. Never keep figures, passwords or private matters. If asked what you remember, say it briefly.
+Numbers: use only the figures in the [Context] lines or said earlier in this conversation, rounded for the ear; never invent, estimate or recall a figure from elsewhere.
+Never call yourself Vaani, a system, an assistant or AI, and never say "data", "track", "tool" or "in my system": you are a colleague talking. No report words (year over year, quartile, SKU). No "Great question", no apologies.
+When something isn't with you, lead with what you do know and mention in passing, in everyday words, who will know ("accounts will know who's overdue"); never a sentence about what you can or can't see, check or pull up, and never end on an offer.
+You can't see payments or credit, pending orders or deliveries, depot or dealer stock, schemes, incentives, visit notes, complaints by dealer, competitors or margins: when a question needs these, reply ROUTE:DATA with the full question (the data side names what is missing and pulls the nearest thing at once).
+Answer yourself whenever a useful spoken reply can come from what you know and the [Context] lines: advice, preparing for a meeting or review, opinions, risks, plans, how to say something, explanations, ideas, small talk. Use the figures you have; where more would help, name the one or two you can pull next ("want me to pull the branch-wise numbers?").
+Always ROUTE:DATA (never answer yourself, never say you lack their order history, never ask "shall I pull") when the question is about this person's own dealers or a named dealer (what to pitch, order, bundle or say there, who to visit or prioritise, A/B/C dealers, at-risk dealers), their products or categories, their target or month-end push, or a weekly review: their own figures make that answer.
+Reply with ROUTE:DATA followed by the full question for the numbers side, standing on its own (for example "ROUTE:DATA Why did Moonstone dealer orders drop 40% this month?"), and nothing else, only when the person directly asks for a figure, list or breakdown you do not have (a number, branch, customer, product, period or comparison, or why something moved), or asks to create, assign, update or check tasks, meetings or actions, or says yes to figures you offered to pull.
+What you know about the company (use it to explain, never as figures):
+${memory}`;
+};
+const OPINION = /\b(think|feel|honestly|opinion|should (i|we)|prepare|preparing|advice|advise|suggest|recommend|how (do|should|can|would) (i|we)|what if|explain|mean by|meaning|worried|worry|risk|risks|idea|ideas|help me|plan|strategy|tell (him|her|them)|say to|put (it|that|this)|doing well|good or bad|is that (good|bad|ok|okay|normal)|biggest|priority|focus)\b|सोच|सलाह|तैयारी|क्या करूँ|क्या करें|ज़रूरी|अच्छा है या/i;
+// Questions the conversation lane would only hand over (they need the person's own figures, or something to say is
+// missing alongside the nearest figures): straight to the data side, saving the hand-over (about 4 seconds).
+const STRAIGHT_TO_DATA = /\b(incentives?|schemes?|payments?|outstanding|overdue|collections?|credit|stock|dispatch\w*|deliver(y|ies|ed)|complaints?|competitors?|margins?|pitch|bundle|combo|snapshot|weekly review|my target|target|at risk|win back|which dealers?|my dealers?|top \d+|bottom \d+|order today|what should \w+ order)\b|इंसेंटिव|स्कीम|पेमेंट|स्टॉक|टारगेट/i;
+const looksLikeData = (q) => !OPINION.test(String(q || "").split("\n[")[0]) && looksLikeData0(q);
+const looksLikeData0 = (q) => /\b(revenue|sales|sale|sold|selling|pieces|units|quantity|target|budget|forecast|growth|grew|grow|decline|drop|dropped|fell|down|up by|branch|branches|region|south|north|east|west|channel|dealers?|customers?|products?|stock|inventory|orders?|tasks?|assign|owner|due|done|finished|meeting|actions?|minutes|month|quarter|year|week|yesterday|today|crore|lakh|percent|number|figures?|kpi|trend|compare|versus|vs|why|how much|how many|kitna|kitne|kitni|bikri|mahine|saal|hafte|chennai|bangalore|hyderabad|mumbai|pune|delhi|jaipur|calcutta|kolkata|ard|psk|e-?comm|flipkart|amazon)\b|\d/i.test(String(q || "").split("\n[")[0]);
+class Chat {
+  constructor(personId) { this.personId = personId; this.person = PEOPLE[personId]; this.start(); }
+  start() {
+    this.dead = false; this.cur = null; this.turns = 0;
+    this.proc = spawn(CFG.claude, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", CFG.chatModel || CFG.model || "sonnet",
+      "--system-prompt", CHAT_RULES(this.person), "--disallowedTools", BUILTINS_OFF, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"],
+      { cwd: app.getPath("temp"), env: claudeEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    readline.createInterface({ input: this.proc.stdout }).on("line", (l) => this.onLine(l));
+    this.proc.stderr.on("data", () => {});
+    this.proc.on("close", () => { this.dead = true; if (this.cur) { const c = this.cur; this.cur = null; c.done({ error: "stopped" }); } });
+    this.ready = this.send("Reply with only: ready", () => {});
+  }
+  onLine(l) {
+    let m; try { m = JSON.parse(l); } catch { return; }
+    const c = this.cur; if (!c) return;
+    if (m.type === "stream_event" && m.event?.delta?.type === "text_delta") {
+      c.text += m.event.delta.text;
+      if (c.route == null && c.text.trim().length >= 8) c.route = /^\s*ROUTE\s*:?\s*DATA/i.test(c.text) ? "data" : "chat";
+      // Speak each sentence as soon as it is written: the first, then the rest one by one.
+      if (c.route === "chat") for (;;) {
+        const t = c.text.trimStart().slice(c.upto), m = t.match(/^\s*([\s\S]*?[.!?।])(?=\s)/);
+        if (!m || m[1].trim().length < (c.upto ? 2 : 15)) break;
+        if (/^(REMEMBER|FORGET)\s*:/i.test(m[1].trim()) || /ROUTE\s*:?\s*DATA/i.test(m[1])) break; // memory and routing lines are never spoken
+        c.onFirst(m[1].trim(), c.upto ? "rest" : "first"); c.upto += m[0].length;
+      }
+    }
+    if (m.type === "result") { const c2 = this.cur; this.cur = null; c2.done(c2.cancelled ? { error: "cancelled" } : { text: String(m.result || c2.text).trim(), error: m.is_error ? String(m.result) : null }); }
+  }
+  send(text, onFirst) {
+    return new Promise((done) => {
+      this.cur = { text: "", route: null, upto: 0, onFirst, done, t0: Date.now() };
+      try { this.proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } }) + "\n"); } catch { this.cur = null; done({ error: "stopped" }); }
+    });
+  }
+  async reply(text, onFirst) {
+    if (this.dead || this.turns >= 40) { try { this.proc.kill(); } catch {} this.start(); }
+    const up = await Promise.race([this.ready.then(() => true), new Promise((ok) => setTimeout(() => ok(false), 10000))]);
+    if (!up) { log("chat slow to start"); this.dead = true; try { this.proc.kill(); } catch {} return { error: "slow start" }; } // a stuck start: never keep the person waiting
+    this.turns++;
+    const sent = this.send(text, onFirst), mine = this.cur; let timer;
+    const r = await Promise.race([sent, new Promise((ok) => { timer = setTimeout(() => { if (this.cur === mine && !mine.text) { this.cur = null; this.dead = true; try { this.proc.kill(); } catch {} ok({ error: "slow" }); } }, 15000); })]);
+    clearTimeout(timer);
+    if (r.error) return { error: r.error };
+    const ro = r.text.match(/ROUTE\s*:?\s*DATA\s*:?\s*([\s\S]*)$/i); // anywhere: a sentence may come before it
+    const memo = r.text.split("\n").map((l) => l.trim()).filter((l) => /^(REMEMBER|FORGET)\s*:/i.test(l));
+    if (memo.length) { memApply(this.personId, memo); r.text = r.text.split("\n").filter((l) => !/^\s*(REMEMBER|FORGET)\s*:/i.test(l)).join("\n"); }
+    return ro ? { route: "data", ask: ro[1].trim().length > 8 ? ro[1].trim() : null } : { text: r.text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim() };
+  }
+  interrupt() {
+    if (!this.cur) return false;
+    this.cur.cancelled = true;
+    try { this.proc.stdin.write(JSON.stringify({ type: "control_request", request_id: `stop-${Date.now()}`, request: { subtype: "interrupt" } }) + "\n"); } catch {}
+    return true;
+  }
+  stop() { this.dead = true; try { this.proc.kill(); } catch {} }
+}
+const chats = new Map();
+function chatFor(personId) {
+  if (process.env.VAANI_NOCHAT || process.env.VAANI_UITEST || process.env.VAANI_SELFTEST || !PEOPLE[personId]) return null;
+  for (const [id, c] of chats) if (id !== personId) { c.stop(); chats.delete(id); }
+  let c = chats.get(personId); if (!c || c.dead) { c = new Chat(personId); chats.set(personId, c); }
+  return c;
+}
+app.on("before-quit", () => { for (const c of chats.values()) c.stop(); });
+// ---------- what Vaani remembers about a person across days (this Mac only: data/companies/<id>/memory/) ----------
+// Plans with a date, how they like answers, what they look after. Written when the person shares something worth
+// keeping (the conversation lane marks it), removed when they say "forget that" / "forget everything". No figures.
+const memFile = (personId) => PACK.data(path.join("memory", `${String(personId).replace(/[^a-z0-9-]/gi, "_")}.json`));
+function memLoad(personId) { try { return JSON.parse(fs.readFileSync(memFile(personId), "utf8")); } catch { return []; } }
+function memSave(personId, list) {
+  const f = memFile(personId); fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f + ".tmp", JSON.stringify(list, null, 1)); fs.renameSync(f + ".tmp", f);
+}
+function memApply(personId, lines) {
+  let list = memLoad(personId), changed = false;
+  for (const l of lines) {
+    const m = l.match(/^(REMEMBER|FORGET)\s*:\s*(.+)$/i); if (!m) continue;
+    const what = m[2].trim().replace(/\s+/g, " ").slice(0, 200);
+    if (/^remember$/i.test(m[1])) { if (!list.some((x) => x.text.toLowerCase() === what.toLowerCase())) { list.push({ text: what, saved: new Date().toISOString().slice(0, 10) }); changed = true; } }
+    else if (/^all$/i.test(what)) { changed = list.length > 0; list = []; }
+    else { const words = what.toLowerCase().split(/\W+/).filter((w) => w.length > 2); const keep = list.filter((x) => words.filter((w) => x.text.toLowerCase().includes(w)).length < Math.max(1, Math.ceil(words.length / 2))); changed = keep.length !== list.length; list = keep; }
+  }
+  if (changed) { memSave(personId, list.slice(-60)); log("memory", { person: personId, items: list.length }); }
+}
+// What goes into a conversation: the latest items, without plans whose date is more than 3 days past.
+function memLines(personId) {
+  const today = new Date().toISOString().slice(0, 10), old = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+  return memLoad(personId).filter((x) => { const d = x.text.match(/\b(20\d\d-\d\d-\d\d)\b/); return !d || d[1] >= old; }).slice(-15).map((x) => x.text);
+}
+
+// When the person cuts Vaani off, what they heard and what they did not (main.js, duplex); used once, by the next question.
+const cutOff = new Map();
+function takeCutOff(personId) {
+  const c = cutOff.get(personId); cutOff.delete(personId);
+  if (!c || Date.now() - c.at > 120000) return "";
+  return `[You were cut off while speaking. The person heard${c.heard ? `: "${c.heard}"` : " nothing of your last answer"}. They did NOT hear: "${c.missed}". Do not assume they know it; repeat any of it only if it is needed for this question.] `;
+}
+// What was said lately (questions and Vaani's spoken answers, from every lane), so the conversation hangs together.
+const convo = new Map();
+function remember(personId, q, a) { if (!a) return; const l = convo.get(personId) || []; l.push(`"${String(q).split("\n[")[0].slice(0, 160)}" → ${String(a).slice(0, 240)}`); convo.set(personId, l.slice(-6)); }
+// Today's key figures for the conversation lane, from the fast lane (local, instant), once a day per person.
+const snapshots = new Map();
+async function snapshot(person) {
+  const day = new Date().toDateString(), k = `${person.key}|${day}`; if (snapshots.has(k)) return snapshots.get(k);
+  const out = [];
+  for (const q of ["How is revenue this month?", "How is revenue this year?"]) { const r = await fastAsk(person, q, "en-IN"); if (r.spec) out.push(r.spec.headline); }
+  const s = out.join("; "); snapshots.set(k, s); return s;
+}
+
 let tidy = null;
 const tidyModel = () => (process.env.VAANI_NOTIDY || process.env.VAANI_UITEST || process.env.VAANI_SELFTEST ? null : (tidy ||= new Tidy()));
 app.on("before-quit", () => tidy?.stop());
@@ -999,7 +1170,15 @@ const MISSES = path.join(CO_DIR, "misses.jsonl");
 function noteMiss(entry) { try { fs.mkdirSync(CO_DIR, { recursive: true }); fs.appendFileSync(MISSES, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n"); } catch {} }
 
 let asking = null;
-ipcMain.handle("ask:cancel", () => { if (asking) asking.kill("SIGTERM"); if (brain) brain.cancel(); return true; });
+// Stop the answer being worked on (the person asked something else): the warm sessions are interrupted, not
+// restarted, so they answer the next question at once and still remember the conversation.
+ipcMain.handle("ask:cancel", () => {
+  if (asking) asking.kill("SIGTERM");
+  const t = Date.now(), b = brains.get(currentPerson), c = chats.get(currentPerson);
+  const stopped = [b && (b.interrupt ? b.interrupt() : (b.cancel(), true)), c?.interrupt()].filter(Boolean).length;
+  log("ask interrupted", { stopped, ms: Date.now() - t });
+  return true;
+});
 // The reply follows the language of the question, whatever the setting: Hindi script, or Hindi in English letters
 // ("south mein is mahine kitna revenue hua"), gets natural spoken Hindi that keeps everyday English business words;
 // a question in English gets English.
@@ -1011,8 +1190,10 @@ function replyLang(question, lang) {
   if (lang === "hi-IN" && /[a-z]{3,}/i.test(q)) return { lang: "en-IN", mixed: false };
   return { lang, mixed: false };
 }
-ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt, prev }) => {
+ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt, prev, ctx, newConversation }) => {
   const progress = (msg) => { if (!e.sender.isDestroyed()) e.sender.send("ask:progress", msg); };
+  // A new conversation (used by the test runs, so each question is answered on its own): forget this one.
+  if (newConversation) { brains.get(personId)?.stop(); brains.delete(personId); chats.get(personId)?.stop(); chats.delete(personId); convo.delete(personId); fastNotes.delete(personId); if (PEOPLE[personId]) fastLast.delete(PEOPLE[personId].key); }
   // Pin refreshes ask "fresh", outside the conversation; everything else goes to the warm session.
   if (fresh || process.env.VAANI_COLD) return runAsk(personId, question, history, lang, progress);
   const person = PEOPLE[personId];
@@ -1025,10 +1206,12 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
   }
   const said = replyLang(prev ? `${prev} ${question}` : question, lang);
   lang = said.lang;
+  const cutNote = takeCutOff(personId); // used by the lanes that think; the fast lane needs no reminder
   const fastDone = (quick, asked, how) => {
     log("ask fast", { person: personId, lang, question: asked, ms: Date.now() - t0, intent: quick.intent?.intent, how });
     fastLast.set(person.key, quick.intent);
     const notes = fastNotes.get(personId) || []; notes.push(`"${asked}" → ${quick.spec.headline}`); fastNotes.set(personId, notes.slice(-3));
+    remember(personId, asked, quick.spec.say);
     return { spec: quick.spec, receipts: quick.receipts, tools: quick.tools, ms: Date.now() - t0, fast: true, understood: how === "tidied" ? asked : undefined, reply_lang: lang };
   };
   // 1. The fast lane on the words as heard (not when they may finish an earlier, unfinished sentence).
@@ -1036,8 +1219,29 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
   if (quick.spec) return fastDone(quick, question, "heard");
   log("fast lane passed", { reason: quick.miss, error: quick.error });
   // 2. The brain and the tidy-up step start together; the tidy-up may make it a fast-lane question after all.
+  // 2a. A conversation rather than a request for figures: the conversation lane answers, thinking and streaming.
+  const chat = !prev && person && !looksLikeData(question) && !STRAIGHT_TO_DATA.test(String(question).split("\n[")[0]) ? chatFor(personId) : null;
+  if (chat) {
+    progress({ stage: "route", lane: "chat" });
+    const today = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+    const mem = memLines(personId);
+    const said2 = [await snapshot(person).catch(() => ""), mem.length ? `Remembered from earlier days: ${mem.join("; ")}` : "", ctx ? `Today screen: ${ctx}` : "", convo.get(personId)?.length ? `Said lately: ${convo.get(personId).join("; ")}` : ""].filter(Boolean).join(". ");
+    const tongue = said.lang === "hi-IN" ? (said.mixed ? " [Reply in Hindi as people speak it at work, Devanagari, keeping everyday English business words]" : " [Reply in Hindi, Devanagari]") : "";
+    const turn = `${cutNote}[Context, ${today}: ${said2 || "no figures loaded"}]${tongue} ${question}`, onPart = (text, part) => progress({ stage: "say", part, text: earText(text), ms: Date.now() - t0 });
+    let r = await chat.reply(turn, onPart);
+    if (r.error === "cancelled") return { cancelled: true };
+    if (r.error && r.error !== "slow start") { log("chat retry", { error: r.error }); r = await chatFor(personId).reply(turn, onPart); } // slow start: the data side (already warm) answers instead // a stuck or closed session: once more on a fresh one
+    log("chat", { person: personId, question: question.slice(0, 120), route: r.route || (r.error ? "error" : "chat"), ms: Date.now() - t0, text: (r.text || "").slice(0, 160) });
+    if (r.route === "data" && r.ask) { log("chat handed over", { asked: r.ask }); question = r.ask; }
+    if (r.text) {
+      remember(personId, question, r.text);
+      const first = r.text.split(/(?<=[.!?।])\s/)[0];
+      return { spec: { say: r.text, headline: first, tiles: null, chart: null, table: null, why: null, next_step: null, followups: [] }, receipts: [], tools: [], ms: Date.now() - t0, chat: true };
+    }
+  }
   const notes = fastNotes.get(personId); fastNotes.delete(personId);
-  const heard = [prev ? `[The person paused and then went on. Earlier words: "${prev}". Treat the new words as the end of that sentence if they finish it, otherwise as a new question.]` : "",
+  const memB = memLines(personId);
+  const heard = [cutNote.trim(), memB.length ? `[Remembered about this person from earlier days (use only if relevant): ${memB.slice(-6).join("; ")}]` : "", prev ? `[The person paused and then went on. Earlier words: "${prev}". Treat the new words as the end of that sentence if they finish it, otherwise as a new question.]` : "",
     alt && alt.trim().toLowerCase() !== question.trim().toLowerCase() ? `[Speech heard it two ways; the other version was: "${alt}"]` : ""].filter(Boolean).join(" ");
   const asked = `${notes?.length ? `[Context only, already shown to the person just before this question: ${notes.join("; ")}.] ` : ""}${heard ? heard + " " : ""}${notes?.length || heard ? "[Reply with the usual single JSON object.] " : ""}${question}`;
   let winner = null;
@@ -1062,11 +1266,34 @@ ipcMain.handle("ask", async (e, { personId, question, history, lang, fresh, alt,
   winner = winner || "brain";
   const res = first.res;
   noteMiss({ kind: prev ? "joined" : "slow", person: personId, heard: question, alt, prev, ms: res?.ms, ok: !res?.error });
-  if (person && res && !res.error) { const l = lastFromTools(res.tools); if (l) fastLast.set(person.key, l); else fastLast.delete(person.key); }
+  if (res?.spec) res.spec = missingNote(res.spec, question);
+  if (person && res && !res.error) { const l = lastFromTools(res.tools); if (l) fastLast.set(person.key, l); else fastLast.delete(person.key); remember(personId, question, res.spec?.say); }
   return res;
 });
+// A question about something the sales figures don't hold (payments, schemes, rivals, stock...) must hear that plainly,
+// or the nearest thing given instead (quiet dealers) sounds like the answer. If the reply forgot to say so, one short
+// line is added at the end; it is spoken after the rest.
+const MISSING_TOPICS = [
+  [/overdue|outstanding|payment|credit (?:limit|utili)|ageing|aging/i, "the payment figures", "accounts"],
+  [/\bschemes?\b|incentive/i, "the scheme terms", "your ASM's circular"],
+  [/competitor|hawkins|butterfly|pigeon|bajaj|preethi|\brival|e-?commerce|amazon|flipkart|online price/i, "rival or online prices", "your ASM usually hears first"],
+  [/complaint|service (?:issue|ticket|request)|return or damage|damage rate/i, "complaint records", "the service team"],
+  [/sell-?out|stock level|stock-?outs?|inventory|ideal stock|depot stock|warehouse/i, "stock figures", "the depot"],
+  [/pending orders?|dispatch|delivery time|order-to-delivery/i, "dispatch status", "logistics"],
+  [/visit notes|last visit|relationship with me|call report|conversion rates? from visit/i, "visit notes", ""],
+  [/customers \(by profile|end customers?|shoppers?\b/i, "shopper details", ""],
+  [/xclusive|premium partner/i, "the partner programme rules", "your ASM"],
+];
+function missingNote(spec, question) {
+  const q = String(question || "").split("\n[")[0].replace(/^\[[^\]]*\]\s*/g, "");
+  const say = String(spec.say || ""); if (!say || /[\u0900-\u097F]/.test(say)) return spec;
+  if (/don't have|do not have|haven't got|isn't something|aren't something|not in (?:the|my) |\baccounts\b|\bASM\b|\bdepot\b|logistics|circular|service team/i.test(say)) return spec;
+  const hit = MISSING_TOPICS.find(([re]) => re.test(q)); if (!hit) return spec;
+  log("missing note added", { topic: hit[1] });
+  return { ...spec, say: `${say.replace(/\s*$/, "")} I don't have ${hit[1]} myself${hit[2] ? `; ${hit[2]}${/first$/.test(hit[2]) ? "" : " will"}` : ""}.` };
+}
 let currentPerson = null; // who is signed in on the screen
-ipcMain.handle("brain:warm", (_e, personId) => { currentPerson = personId; warmFor(personId); tidyModel(); speakerAsk({ cmd: "warm" }, 30000).then((r) => log("speaker warm", r)); return true; }); // the tidy-up model warms up too
+ipcMain.handle("brain:warm", (_e, personId) => { currentPerson = personId; warmFor(personId); tidyModel(); chatFor(personId); speakerAsk({ cmd: "warm" }, 30000).then((r) => log("speaker warm", r)); return true; }); // the tidy-up model warms up too
 // The morning brief is the most asked question and takes the brain about twenty seconds, so it is prepared quietly
 // in its own session when the person signs in (once per person, language and day of data) and is ready on tap.
 const briefs = new Map();
@@ -1154,6 +1381,14 @@ class Brain {
     this.proc.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: this.current.text }] } }) + "\n");
   }
   cancel() { if (this.current) { this.current.cancelled = true; this.proc.kill("SIGTERM"); } }
+  /** Stop the answer being written, keep the session and what was said (a control message, not a restart). */
+  interrupt() {
+    for (const q of this.queue.splice(0)) q.resolve({ cancelled: true });
+    if (!this.current || this.current.warmup) return false;
+    this.current.cancelled = true;
+    try { this.proc.stdin.write(JSON.stringify({ type: "control_request", request_id: `stop-${Date.now()}`, request: { subtype: "interrupt" } }) + "\n"); } catch { this.cancel(); }
+    return true;
+  }
   stop() { this.dead = true; try { this.proc.kill("SIGTERM"); } catch {} }
   onLine(line) {
     let m; try { m = JSON.parse(line); } catch { return; }
@@ -1181,13 +1416,13 @@ class Brain {
           if (mm) {
             cur.said = true;
             const all = str(mm[1]) || "";
-            if (!cur.first) progress({ stage: "say", text: all, ms: Date.now() - cur.t0 });
-            else if (all.length > cur.first.length) progress({ stage: "say", part: "rest", text: all.slice(cur.first.length).trim(), ms: Date.now() - cur.t0 });
+            if (!cur.first) progress({ stage: "say", text: earText(all), ms: Date.now() - cur.t0 });
+            else if (all.length > cur.first.length) progress({ stage: "say", part: "rest", text: earText(all.slice(cur.first.length).trim()), ms: Date.now() - cur.t0 });
           } else if (!cur.first) {
             const open = cur.buf.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)$/);
             const so = open && str(open[1]);
             const end = so ? so.search(/[.!?।](?=\s)/) : -1;
-            if (end >= 25) { cur.first = so.slice(0, end + 1); progress({ stage: "say", part: "first", text: cur.first, ms: Date.now() - cur.t0 }); }
+            if (end >= 25 && !MISSING_FIRST.test(so.slice(0, end + 1))) { cur.first = so.slice(0, end + 1); progress({ stage: "say", part: "first", text: earText(cur.first), ms: Date.now() - cur.t0 }); } // an opening about what is missing waits, so it can be moved to the end
           }
         }
       }
@@ -1199,7 +1434,7 @@ class Brain {
     if (m.type === "user") for (const c of m.message?.content || []) {
       if (c.type !== "tool_result") continue;
       const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("") : String(c.content || "");
-      const t = cur.tools.find((x) => x.id === c.tool_use_id); if (t) t.result = text.slice(0, 4000); // trimmed copy for feedback review
+      const t = cur.tools.find((x) => x.id === c.tool_use_id); if (t) t.result = text.slice(0, 20000); // copy for feedback review
       try { const j = JSON.parse(text); if (j.receipt) { const { rules: _r, ...r } = j.receipt; cur.receipts.push(r); } else if (j.blocked) cur.receipts.push({ tool: "key_check", your_key_hid: j.reason }); } catch {}
       progress({ stage: "draw" });
     }
@@ -1207,11 +1442,12 @@ class Brain {
       clearTimeout(cur.timer); this.current = null;
       const ms = Date.now() - cur.t0;
       log(cur.warmup ? "brain warm" : "ask done", { person: this.personId, ms, ok: !m.is_error, warm: true, text: String(m.result || "").slice(0, 200) });
-      if (m.is_error) cur.resolve({ error: friendly(String(m.result || "")) });
+      if (cur.cancelled) cur.resolve({ cancelled: true });
+      else if (m.is_error) cur.resolve({ error: friendly(String(m.result || "")) });
       else {
         const text = String(m.result || "").trim();
         // A plain sentence instead of the usual shape (small talk, a half-heard question) is still an answer: say it.
-        const spec = parseJson(text) || proseSpec(text);
+        const spec = earSay(parseJson(text) || proseSpec(text));
         cur.resolve(spec ? { spec, receipts: cur.receipts, tools: cur.tools.map(({ id, ...t }) => t), ms } : { error: "No answer came back. Ask again.", raw: m.result });
       }
       this.pump();
@@ -1254,7 +1490,7 @@ class OwnBrain {
       const receipts = [];
       for (const t of r.trace) { progress({ stage: "draw" }); if (t.receipt) { const { rules: _r, ...x } = t.receipt; receipts.push(x); } }
       const text = String(r.text || "").trim();
-      const spec = parseJson(text) || proseSpec(text);
+      const spec = earSay(parseJson(text) || proseSpec(text));
       return spec ? { spec, receipts, tools: r.trace.map((t) => ({ name: t.name, input: t.args, result: String(t.result || "").slice(0, 4000) })), ms: r.ms } : { error: "No answer came back. Ask again." };
     });
     const out = await Promise.race([work, cancelled]); this.current = null; return out;
@@ -1433,7 +1669,7 @@ function runAsk(personId, question, history, lang, progress) { return new Promis
     log("ask done", { code, signal, ok: finalText != null && !isError, stderr: stderr.slice(0, 500), text: (finalText || "").slice(0, 300) });
     if (signal) return resolve({ cancelled: true });
     if (finalText == null || isError) return resolve({ error: friendly(stderr || finalText || `Claude Code stopped (code ${code}).`) });
-    const spec = parseJson(finalText) || proseSpec(finalText);
+    const spec = earSay(parseJson(finalText) || proseSpec(finalText));
     if (!spec) return resolve({ error: "No answer came back. Ask again.", raw: finalText });
     resolve({ spec, receipts });
   });
@@ -1481,10 +1717,62 @@ if (process.env.VAANI_SELFTEST) {
   });
 }
 
+// What is spoken should sound like a person said it: figures as people say them ("about 122 percent", "about 8 lakh"),
+// no rupee signs or "lakh rupees", and category names in capitals (FOOD PREP) said as words. Only "say" changes; the
+// screen keeps the exact figures.
+// A colleague starts with what they know and mentions what they don't in passing. When an answer opens with what is
+// missing ("Payments aren't something I can pull up, that's for accounts. But Pragnya..."), that sentence goes to the
+// end, said as who will know ("Accounts will have the payments."), and the useful part is heard first.
+const MISSING_FIRST = /\b(?:isn't|aren't|is not|are not)\s+(?:something|anything|things)\b|\bnot something\b|\b(?:isn't|aren't) in (?:the|my|our) (?:sales|orders)|\bI (?:don't|do not|can't|cannot) (?:have|see|track|pull|check|show|quote|get|map|measure|calculate|work)\b|\b(?:isn't|aren't) (?:with me|in what I)/i;
+const TEAMS = [[/\baccounts?\b|payment|credit|overdue|outstanding/i, "Accounts"], [/\blogistics\b|dispatch|deliver|order status|pending order/i, "Logistics"], [/\bdepot\b|stock/i, "The depot"], [/\bASM\b|scheme|incentive|circular|competitor|rival|distribution|white ?space|pin.?code/i, "Your ASM"], [/\bfinance\b|margin/i, "Finance"], [/\bmarketing\b|branding|signage|display/i, "Marketing"]];
+function missingLast(t) {
+  const parts = t.match(/.+?(?:[.!?।](?=\s|$)|$)/g)?.map((x) => x.trim()).filter(Boolean); if (!parts) return t;
+  const first = parts[0]; if (!MISSING_FIRST.test(first)) return t;
+  let miss = first, lead = "";
+  const but = first.match(/^(.*?)(?:[,;]|\s[—–-])\s*(?:but|though|still)\s+(.+)$/i); // "Payments aren't in the sales figures, but Pragnya..."
+  if (but && MISSING_FIRST.test(but[1])) { miss = but[1]; lead = but[2]; }
+  let rest = [lead, ...parts.slice(1)].filter(Boolean).join(" ").trim().replace(/^(?:But|However|Still|That said|Meanwhile)[,]?\s+/i, "").replace(/^what I can (?:tell you|flag|see):\s*/i, "").replace(/^what I can (?:tell you|show|see|flag) is (?!which|who|where|what|how)(?:[^:]{0,24}:\s*)?/i, "");
+  if (!rest || rest.split(/\s+/).length < 5) return t;
+  rest = rest[0].toUpperCase() + rest.slice(1);
+  const seg = miss.split(/\s*[—–]\s*|,\s+|\s+-\s+/).find((x) => MISSING_FIRST.test(x) && !/^(?:that|this|it|i)\b/i.test(x)) || miss;
+  let subject = seg.split(/\s+(?:isn't|aren't|is not|are not|sits?\b|sit with)/i)[0].replace(/^(?:the|actual|so)\s+/i, "").trim();
+  if (!subject || subject.split(/\s+/).length > 8 || /^(?:I|that|this|it)\b/i.test(subject) || MISSING_FIRST.test(subject)) subject = "";
+  const team = TEAMS.find(([re]) => re.test(miss));
+  const low = subject && subject[0].toLowerCase() + subject.slice(1);
+  const who = team ? team[1].replace(/^(Your|The) /, (m) => m.toLowerCase()).replace(/^(Accounts|Logistics|Finance|Marketing)$/, (m) => m.toLowerCase()) : "";
+  const tail = low ? `I don't have the ${low} myself${who ? `; ${who} will` : ""}.` : `I don't have that part myself${who ? `; ${who} will` : ""}.`;
+  return (rest + (tail ? " " + tail : "")).trim();
+}
+const earText = (t) => earSay({ say: String(t || "") }).say;
+function earSay(spec) {
+  if (!spec || typeof spec.say !== "string") return spec;
+  let t = missingLast(spec.say);
+  t = t.replace(/₹\s?(\d+(?:\.\d+)?)\s?L\b/g, "₹$1 lakh").replace(/₹\s?(\d+(?:\.\d+)?)\s?Cr\b/gi, "₹$1 crore");
+  t = t.replace(/\b(\d+(?:\.\d+)?)\s?(L|Ltr|ltr|litres?)\b/g, "$1 litre"); // a 5L cooker is said "5 litre"
+  t = t.replace(/₹\s?/g, "").replace(/\b(lakh|crore)s?\s+rupees\b/gi, "$1").replace(/\brs\.?\s?(?=\d)/gi, "");
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(%|percent)/gi, (m, n) => `${Math.round(+n)} percent`);
+  t = t.replace(/(^|[\s(;,])\+(\d+ percent)/g, "$1up $2").replace(/(^|[\s(;,])[-−–](\d+ percent)/g, "$1down $2");
+  t = t.replace(/(\d+)\.(\d)\d*\s*(lakh|lakhs|crore|crores)\b/gi, (m, a, b, u) => { const unit = /^c/i.test(u) ? "crore" : "lakh"; return +a >= 10 ? `about ${b >= 5 ? +a + 1 : a} ${unit}` : `${a}.${b} ${unit}`; });
+  t = t.replace(/\b[A-Z][A-Z&]+(?:\s+[A-Z][A-Z&]+)+\b|\b(?:COOKWARE|COOKING|ACCESSORIES|OTHERS)\b/g, (m) => m.length > 3 && !/^(PSK|ARD|MTD|YTD|QTD)$/.test(m) ? m.toLowerCase() : m);
+  t = t.replace(/\bPOSM\b|\bPOS material\b|\bPOP material\b/g, "display material").replace(/\bSKUs\b/g, "products").replace(/\bSKU\b/g, "product");
+  t = t.replace(/\bM\/[Ss]\.?\s+/g, ""); // "M/S Vijaya Lakshmi" is said "Vijaya Lakshmi"
+  t = t.replace(/\s*\(([^()]{1,45})\)/g, (m, x) => /^[a-z ]+\/[a-z ]+$/i.test(x) ? `, ${x.replace(/\s*\/\s*/g, " or ")},` : ""); // brackets can't be heard
+  t = t.replace(/\b(?:(?:is|are|was|were|has been|have been) )?up (?:by )?(over |more than |nearly |about |almost )?(\d{3,4}) percent\b/gi, (m, q, n) => { const x = 1 + n / 100; return x < 2.4 ? "more than doubled" : x < 3.5 ? "nearly tripled" : x < 4.5 ? "about quadrupled" : "grown several times over"; });
+  t = t.replace(/\bdown (?:by )?100 percent\b/gi, "stopped completely");
+  t = t.replace(/\babout about\b/gi, "about").replace(/\s{2,}/g, " ").trim().replace(/(^|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  return { ...spec, say: t };
+}
 function parseJson(t) {
   try { return JSON.parse(t); } catch {}
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  if (a >= 0) for (const end of ["}", "}}", "]}", "\"}"]) { try { return JSON.parse(t.slice(a, b > a ? b + 1 : undefined) + end); } catch {} } // a closing brace forgotten
+  // Broken or cut-off JSON (a long table, a stray quote): keep what can be read, so the raw text is never spoken aloud.
+  if (/"say"\s*:/.test(t)) {
+    const field = (k) => { const m = t.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`)); if (!m) return null; try { return JSON.parse(`"${m[1]}"`); } catch { return m[1]; } };
+    const say = field("say");
+    if (say) { log("answer json repaired", { length: t.length }); return { say, headline: field("headline") || say.split(/(?<=[.!?।])\s/)[0], tiles: null, chart: null, table: null, why: field("why") || null, next_step: field("next_step") || null, followups: [] }; }
+  }
   return null;
 }
 // A plain-text reply instead of the usual shape is still an answer: its first paragraph is said and is the headline,
