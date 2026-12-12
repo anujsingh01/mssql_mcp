@@ -10,6 +10,7 @@ This is the business memory Vaani reads before every answer. Edit it in plain wo
 ## The calendar that moves sales
 - Diwali was on 20 October 2025 and falls on 8 November 2026. Festive buying peaks in the 2 to 3 weeks before Diwali.
 - Because Diwali moved from October to November, October 2026 looks weaker and November 2026 stronger than last year, even when demand is unchanged. Say so whenever a month-on-last-year comparison crosses October or November.
+- The festival coming up in December and early January is Pongal and Sankranti (and Christmas), not Diwali, which was in November.
 - Wedding seasons (roughly November to February and April to June) lift cookware and gifting.
 - E-commerce sale events (around Diwali and the Republic Day sales in late January) spike online channels.
 
