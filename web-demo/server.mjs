@@ -59,6 +59,9 @@ const ROLES = {
   service: { label: "Service head", scope: "All branches (demo company)", records: "service.md" },
 };
 
+// A records role works only when its records file was shipped with the build.
+const available = (id) => !!ROLES[id] && (!ROLES[id].records || fs.existsSync(path.join(HERE, "data", ROLES[id].records)));
+
 const DEMO_NOTE = `
 
 THIS IS A PUBLIC WEB DEMO. The person is a visitor trying Vaani as the ${"${label}"} of Northwind Kitchens, a made-up company; every figure is invented.
@@ -259,7 +262,7 @@ const server = http.createServer(async (req, res) => {
     const token = crypto.randomBytes(24).toString("hex");
     const s = { code: c, ends: Date.now() + SESSION_MIN * 60000, asked: 0, brains: new Map(), busy: false };
     sessions.set(token, s);
-    if (ROLES[role]) brainFor(s, role); // warm up the first person while the visitor gets ready
+    if (available(role)) brainFor(s, role); // warm up the first person while the visitor gets ready
     log("session start", { code: c, ip, role });
     return send(res, 200, { token, ends: s.ends, maxQuestions: MAX_QUESTIONS });
   }
@@ -270,6 +273,7 @@ const server = http.createServer(async (req, res) => {
     if (!s) return send(res, 401, { error: "Your session has ended.", ended: true });
     if (Date.now() > s.ends) { endSession(token, "time up"); return send(res, 401, { error: "Your time is up.", ended: true }); }
     if (!ROLES[role]) return send(res, 400, { error: "Pick who to talk to first." });
+    if (!available(role)) return send(res, 200, { error: "This person isn't set up in this demo yet. Try Sales head, Finance or the Branch manager." });
     const q = String(question || "").replace(/\s+/g, " ").trim();
     if (!q) return send(res, 400, { error: "Ask a question first." });
     if (q.length > MAX_Q_CHARS) return send(res, 400, { error: "That's a long one. Keep questions under 400 characters." });

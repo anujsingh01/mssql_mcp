@@ -1,0 +1,23 @@
+# Vaani web demo (made-up company only) on the Azure VM. Lives in /opt/vaani, settings in /opt/vaani/.env.
+# HTTPS comes from the shared Caddy in /opt/edge, which reaches this container as "ai-vaani-demo:8790".
+services:
+  demo:
+    image: ghcr.io/${GHCR_OWNER}/vaani-demo:${IMAGE_TAG:-latest}
+    container_name: ai-vaani-demo
+    restart: unless-stopped
+    mem_limit: 4g          # the VM also runs the voice, width and insure projects
+    cpus: 2
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # add later; without it the page opens but questions fail
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}           # for /admin (make demo codes, pause the demo)
+      DEMO_MINUTES: ${DEMO_MINUTES:-10}
+    volumes:
+      - state:/data                               # demo codes and the log
+    networks: [edge]
+
+networks:
+  edge:
+    external: true
+
+volumes:
+  state:

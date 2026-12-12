@@ -34,7 +34,7 @@ ins("product", products.map(([c, n, s, cat, b]) => [c, n, s, cat, b]));
 ins("customer", customers.map((c) => [c.code, c.name, c.channel, 1]));
 
 // Daily sales from April 2025 to today: this year runs about 12% ahead of last year; Hilltop peaks around Onam.
-const today = new Date(); const end = Number(today.toISOString().slice(0, 10).replace(/-/g, ""));
+const today = process.env.DEMO_TODAY ? new Date(process.env.DEMO_TODAY) : new Date(); const end = Number(today.toISOString().slice(0, 10).replace(/-/g, ""));
 const fact = [];
 for (let d = new Date(Date.UTC(2025, 3, 1)); Number(d.toISOString().slice(0, 10).replace(/-/g, "")) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
   if (d.getUTCDay() === 0) continue; // no billing on Sundays
