@@ -34,6 +34,13 @@ const MAX_QUESTIONS = 30;          // per session
 const MAX_LIVE_SESSIONS = 3;       // at the same time
 const MAX_STARTS_PER_DAY = 40;     // all sessions together
 const NEED_CODE = process.env.DEMO_CODES === "required";
+// Vaani's own voice, the same as the desktop app: ElevenLabs with the key kept on this server only. Only Vaani's
+// answers in a live session are ever voiced (never text sent by the browser). Without a key the page uses the
+// browser's voice.
+const EL_KEY = process.env.ELEVENLABS_API_KEY || "";
+const EL_VOICE = process.env.DEMO_VOICE_ID || "UQYXRSVud1Yrbq8pDr7d";
+const EL_MODEL = process.env.DEMO_VOICE_MODEL || "eleven_turbo_v2_5";
+const VOICE_FEEL = { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
 const MAX_Q_CHARS = 400;
 const STATE = process.env.DEMO_STATE || path.join(HERE, "state");
 const CODES = path.join(STATE, "codes.json");
@@ -251,7 +258,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (limited(ip)) return send(res, 429, { error: "Too many requests. Wait a minute." });
 
-  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE });
+  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!EL_KEY });
 
   if (req.method === "POST" && url.pathname === "/api/start") {
     const { code, role } = await body(req);
@@ -301,8 +308,27 @@ const server = http.createServer(async (req, res) => {
       }
       log("ask", { code: s.code, role, q, ms: r.ms, tools: r.tools, error: r.error });
       if (r.error) return send(res, 200, { error: r.error });
-      return send(res, 200, { spec: publicSpec(parseSpec(r.text)), tools: r.tools, ms: r.ms, asked: s.asked });
+      const spec = publicSpec(parseSpec(r.text));
+      (s.says ||= []).push(spec.say || "");
+      return send(res, 200, { spec, tools: r.tools, ms: r.ms, asked: s.asked, sayId: s.says.length - 1 });
     } finally { s.busy = false; }
+  }
+
+  // Streams Vaani's voice for one of this session's answers, so it starts playing while the rest is still being made.
+  if (req.method === "GET" && url.pathname === "/api/speak") {
+    const s = sessions.get(String(url.searchParams.get("token") || ""));
+    const text = s?.says?.[Number(url.searchParams.get("n"))];
+    if (!EL_KEY || !s || Date.now() > s.ends || !text) { res.writeHead(404); return res.end(); }
+    try {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(EL_VOICE)}/stream?output_format=mp3_44100_128&optimize_streaming_latency=2`, {
+        method: "POST", headers: { "xi-api-key": EL_KEY, "content-type": "application/json", accept: "audio/mpeg" },
+        body: JSON.stringify({ text: text.slice(0, 800), model_id: EL_MODEL, voice_settings: VOICE_FEEL }), signal: AbortSignal.timeout(30000) });
+      if (!r.ok || !r.body) { log("voice failed", { status: r.status, err: (await r.text()).slice(0, 200) }); res.writeHead(502); return res.end(); }
+      res.writeHead(200, { "content-type": "audio/mpeg", "cache-control": "no-store" });
+      req.on("close", () => { try { r.body.cancel(); } catch {} }); // the visitor cut in: stop paying for the rest
+      for await (const chunk of r.body) { if (res.destroyed) break; res.write(chunk); }
+      return res.end();
+    } catch (e) { log("voice error", { err: e.message }); if (!res.headersSent) res.writeHead(502); return res.end(); }
   }
 
   if (req.method === "POST" && url.pathname === "/api/admin") {

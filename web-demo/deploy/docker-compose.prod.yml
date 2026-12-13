@@ -11,6 +11,9 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # add later; without it the page opens but questions fail
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}           # for /admin (make demo codes, pause the demo)
       DEMO_MINUTES: ${DEMO_MINUTES:-10}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}  # Vaani's own voice; without it the browser's voice is used
+      DEMO_VOICE_ID: ${DEMO_VOICE_ID:-UQYXRSVud1Yrbq8pDr7d}
+      DEMO_CODES: ${DEMO_CODES:-}
     volumes:
       - state:/data                               # demo codes and the log
     networks: [edge]
