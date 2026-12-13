@@ -2,7 +2,8 @@
 // Vaani web demo: one page where invited visitors talk to Vaani for a short, timed session.
 // Everything behind it is the made-up demo company (Northwind Kitchens). No real company data is reachable:
 // the sales roles use the demo company's own copy, the other roles use the made-up records in ./data.
-// Each visitor needs a one-time code (node web-demo/codes.mjs new 5). Sessions are timed and capped.
+// Open by default: anyone with the link can start. Set DEMO_CODES=required to need a one-time code
+// (node web-demo/codes.mjs new 5). Sessions are timed and capped either way.
 // Create a file named OFF in web-demo/state to pause the demo at once.
 import http from "node:http";
 import fs from "node:fs";
@@ -31,7 +32,8 @@ const BOOK_URL = process.env.BOOK_URL || "";
 const SESSION_MIN = Number(process.env.DEMO_MINUTES || 10);
 const MAX_QUESTIONS = 30;          // per session
 const MAX_LIVE_SESSIONS = 3;       // at the same time
-const MAX_STARTS_PER_DAY = 40;     // all codes together
+const MAX_STARTS_PER_DAY = 40;     // all sessions together
+const NEED_CODE = process.env.DEMO_CODES === "required";
 const MAX_Q_CHARS = 400;
 const STATE = process.env.DEMO_STATE || path.join(HERE, "state");
 const CODES = path.join(STATE, "codes.json");
@@ -207,7 +209,9 @@ function brainFor(s, roleId) {
   }
   return b;
 }
-const startsToday = () => Object.values(readCodes()).filter((c) => c.used && c.used.slice(0, 10) === new Date().toISOString().slice(0, 10)).length;
+const today = () => new Date().toISOString().slice(0, 10);
+const openStarts = { day: today(), n: 0 };
+const startsToday = () => Object.values(readCodes()).filter((c) => c.used && c.used.slice(0, 10) === today()).length + (openStarts.day === today() ? openStarts.n : 0);
 
 const adminFails = new Map();
 // ---- Simple per-address rate limit ----
@@ -247,18 +251,19 @@ const server = http.createServer(async (req, res) => {
   }
   if (limited(ip)) return send(res, 429, { error: "Too many requests. Wait a minute." });
 
-  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL });
+  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE });
 
   if (req.method === "POST" && url.pathname === "/api/start") {
     const { code, role } = await body(req);
     if (paused()) return send(res, 503, { error: "The demo is paused right now. Try again later." });
-    const c = String(code || "").trim().toUpperCase();
+    const c = NEED_CODE ? String(code || "").trim().toUpperCase() : "open";
     const codes = readCodes();
-    if (!codes[c]) { log("bad code", { ip }); return send(res, 403, { error: "That code isn't valid. Check it and try again." }); }
-    if (codes[c].used) return send(res, 403, { error: "That code has already been used. Ask for a new one." });
+    if (NEED_CODE && !codes[c]) { log("bad code", { ip }); return send(res, 403, { error: "That code isn't valid. Check it and try again." }); }
+    if (NEED_CODE && codes[c].used) return send(res, 403, { error: "That code has already been used. Ask for a new one." });
     if ([...sessions.values()].length >= MAX_LIVE_SESSIONS) return send(res, 503, { error: "Vaani is busy with other visitors. Try again in a few minutes." });
     if (startsToday() >= MAX_STARTS_PER_DAY) return send(res, 503, { error: "Today's demo sessions are full. Try again tomorrow." });
-    codes[c].used = new Date().toISOString(); writeCodes(codes);
+    if (NEED_CODE) { codes[c].used = new Date().toISOString(); writeCodes(codes); }
+    else { if (openStarts.day !== today()) { openStarts.day = today(); openStarts.n = 0; } openStarts.n++; }
     const token = crypto.randomBytes(24).toString("hex");
     const s = { code: c, ends: Date.now() + SESSION_MIN * 60000, asked: 0, brains: new Map(), busy: false };
     sessions.set(token, s);

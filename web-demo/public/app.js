@@ -35,7 +35,11 @@ if (fromLink) $("code").value = fromLink;
 
 fetch("/api/status").then((r) => r.json()).then((s) => {
   if (s.paused) $("starterr").textContent = "The demo is paused right now. Try again later.";
-  $("sessnote").textContent = `Each code works once and gives you a ${s.minutes}-minute session. Your browser will ask to use the microphone.`;
+  st.needCode = !!s.codes;
+  $("code").hidden = !st.needCode;
+  $("sessnote").textContent = st.needCode
+    ? `Each code works once and gives you a ${s.minutes}-minute session. Your browser will ask to use the microphone.`
+    : `You get a ${s.minutes}-minute session. Your browser will ask to use the microphone.`;
   $("endtitle").textContent = `That's your ${s.minutes} minutes`;
   if (s.book && /^(https:\/\/|mailto:)/.test(s.book)) $("bookbtn").href = s.book;
 }).catch(() => {});
@@ -44,7 +48,7 @@ $("startform").onsubmit = async (e) => {
   e.preventDefault();
   const code = $("code").value.trim();
   $("starterr").textContent = "";
-  if (!code) { $("starterr").textContent = "Enter your demo code first."; $("code").focus(); return; }
+  if (st.needCode && !code) { $("starterr").textContent = "Enter your demo code first."; $("code").focus(); return; }
   $("startbtn").disabled = true;
   try {
     const r = await fetch("/api/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, role: st.role }) });
