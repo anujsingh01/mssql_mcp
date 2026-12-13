@@ -37,7 +37,11 @@ const NEED_CODE = process.env.DEMO_CODES === "required";
 // Vaani's own voice, the same as the desktop app: ElevenLabs with the key kept on this server only. Only Vaani's
 // answers in a live session are ever voiced (never text sent by the browser). Without a key the page uses the
 // browser's voice.
-const EL_KEY = process.env.ELEVENLABS_API_KEY || "";
+// The key can be pasted in the admin page (kept in the state folder, readable only by this server), else it comes
+// from the server's settings.
+const EL_FILE = path.join(process.env.DEMO_STATE || path.join(HERE, "state"), "voice-key");
+const elKey = () => { try { return fs.readFileSync(EL_FILE, "utf8").trim(); } catch { return process.env.ELEVENLABS_API_KEY || ""; } };
+const elSaved = () => { try { return fs.statSync(EL_FILE).mtime.toISOString(); } catch { return null; } };
 const EL_VOICE = process.env.DEMO_VOICE_ID || "UQYXRSVud1Yrbq8pDr7d";
 const EL_MODEL = process.env.DEMO_VOICE_MODEL || "eleven_turbo_v2_5";
 const VOICE_FEEL = { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
@@ -258,7 +262,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (limited(ip)) return send(res, 429, { error: "Too many requests. Wait a minute." });
 
-  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!EL_KEY });
+  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!elKey() });
 
   if (req.method === "POST" && url.pathname === "/api/start") {
     const { code, role } = await body(req);
@@ -318,6 +322,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/speak") {
     const s = sessions.get(String(url.searchParams.get("token") || ""));
     const text = s?.says?.[Number(url.searchParams.get("n"))];
+    const EL_KEY = elKey();
     if (!EL_KEY || !s || Date.now() > s.ends || !text) { res.writeHead(404); return res.end(); }
     try {
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(EL_VOICE)}/stream?output_format=mp3_44100_128&optimize_streaming_latency=2`, {
@@ -349,10 +354,28 @@ const server = http.createServer(async (req, res) => {
       }
       writeCodes(codes); log("admin new codes", { count: made.length, note: b.note });
     }
+    if (b.action === "voicekey") {
+      const key = String(b.key || "").trim();
+      if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) return send(res, 400, { error: "That doesn't look like an ElevenLabs key. Copy it again from ElevenLabs (Profile, API keys)." });
+      // Checked by voicing one short word in Vaani's voice: proves the key works and can use this voice.
+      try {
+        const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(EL_VOICE)}?output_format=mp3_22050_32`, {
+          method: "POST", headers: { "xi-api-key": key, "content-type": "application/json" },
+          body: JSON.stringify({ text: "Hello.", model_id: EL_MODEL }), signal: AbortSignal.timeout(20000) });
+        if (!r.ok) {
+          const t = await r.text(); log("admin voice key refused", { status: r.status, err: t.slice(0, 200) });
+          return send(res, 400, { error: (r.status === 401 || /invalid_api_key|authentication_error/i.test(t)) ? "ElevenLabs didn't accept this key. Check you copied all of it, and that it may use text to speech." :
+            /quota|credit/i.test(t) ? "This ElevenLabs account has run out of credits." : /voice/i.test(t) ? "The key works, but this account can't use Vaani's voice." : `ElevenLabs answered ${r.status}. Try again.` });
+        }
+      } catch { return send(res, 502, { error: "Couldn't reach ElevenLabs to check the key. Try again." }); }
+      fs.writeFileSync(EL_FILE, key, { mode: 0o600 }); log("admin voice key saved");
+    }
+    if (b.action === "voicekeyoff") { fs.rmSync(EL_FILE, { force: true }); log("admin voice key removed"); }
     if (b.action === "off") fs.writeFileSync(path.join(STATE, "OFF"), "");
     if (b.action === "on") fs.rmSync(path.join(STATE, "OFF"), { force: true });
     const codes = Object.entries(readCodes()).map(([code, v]) => ({ code, ...v })).sort((x, y) => y.created.localeCompare(x.created));
-    return send(res, 200, { codes, paused: paused(), live: sessions.size, today: startsToday() });
+    return send(res, 200, { codes, paused: paused(), live: sessions.size, today: startsToday(),
+      voice: { on: !!elKey(), saved: elSaved(), fromSettings: !elSaved() && !!process.env.ELEVENLABS_API_KEY }, needCode: NEED_CODE });
   }
 
   if (req.method === "POST" && url.pathname === "/api/end") {

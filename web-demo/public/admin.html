@@ -12,6 +12,16 @@
   </section>
   <section id="panel" hidden>
     <p id="stats" class="lead"></p>
+    <div class="answer" style="padding:14px 16px;margin:6px 0 18px">
+      <b>Vaani's voice</b>
+      <p id="voicestate" class="small" style="margin:4px 0 10px"></p>
+      <form id="voiceform" class="startrow">
+        <input id="voicekey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the ElevenLabs API key" aria-label="ElevenLabs API key">
+        <button class="primary" type="submit" id="voicesave">Save key</button>
+      </form>
+      <p id="voiceerr" class="err" role="alert"></p>
+      <p><button id="voiceoff" type="button" class="linkish" hidden>Remove the key (use the browser's voice)</button></p>
+    </div>
     <form id="newform" class="startrow">
       <input id="note" placeholder="Who is it for, like Acme Ltd" aria-label="Who the codes are for">
       <input id="count" type="number" min="1" max="50" value="1" aria-label="How many codes" style="max-width:90px;flex:none">
