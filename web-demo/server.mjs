@@ -42,6 +42,14 @@ const NEED_CODE = process.env.DEMO_CODES === "required";
 const EL_FILE = path.join(process.env.DEMO_STATE || path.join(HERE, "state"), "voice-key");
 const elKey = () => { try { return fs.readFileSync(EL_FILE, "utf8").trim(); } catch { return process.env.ELEVENLABS_API_KEY || ""; } };
 const elSaved = () => { try { return fs.statSync(EL_FILE).mtime.toISOString(); } catch { return null; } };
+// The AI key works the same way: pasted in the admin page (kept on this server only), else the server's settings.
+// No key ever goes to a visitor's browser or to the desktop app: they only ever talk to this server.
+const AI_FILE = path.join(process.env.DEMO_STATE || path.join(HERE, "state"), "ai-key");
+const aiKey = () => { try { return fs.readFileSync(AI_FILE, "utf8").trim(); } catch { return process.env.ANTHROPIC_API_KEY || ""; } };
+const aiSaved = () => { try { return fs.statSync(AI_FILE).mtime.toISOString(); } catch { return null; } };
+// Hearing for the desktop app (and browsers that can't listen): the recording is turned into words here, with the
+// same ElevenLabs key, so the person's computer needs no key and no speech engine of its own.
+const STT_MODEL = process.env.DEMO_STT_MODEL || "scribe_v2";
 const EL_VOICE = process.env.DEMO_VOICE_ID || "UQYXRSVud1Yrbq8pDr7d";
 const EL_MODEL = process.env.DEMO_VOICE_MODEL || "eleven_turbo_v2_5";
 const VOICE_FEEL = { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
@@ -107,7 +115,7 @@ function claudeEnv() {
   const u = os.userInfo().username;
   return { PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
     VAANI_COMPANY: "northwind-demo", VTT_URL: "", VTT_TOKEN: "",
-    ...(process.env.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY } : {}) };
+    ...(aiKey() ? { ANTHROPIC_API_KEY: aiKey() } : {}) };
 }
 
 const WORK = path.join(STATE, "work");
@@ -260,9 +268,34 @@ const server = http.createServer(async (req, res) => {
       "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'" });
     return fs.createReadStream(f).pipe(res);
   }
+  // Hearing: one short recording from a live session in, its words out. Counted per session, not with the rest.
+  if (req.method === "POST" && url.pathname === "/api/hear") {
+    const s = sessions.get(String(url.searchParams.get("token") || ""));
+    const EL_KEY = elKey();
+    if (!s || Date.now() > s.ends) return send(res, 401, { error: "Your session has ended.", ended: true });
+    if (!EL_KEY) return send(res, 503, { error: "Hearing isn't switched on for this server." });
+    const now = Date.now(); s.hears = (s.hears || []).filter((t) => now - t < 60000);
+    if (s.hears.length >= 40) return send(res, 429, { error: "Too much at once. Wait a moment." });
+    s.hears.push(now);
+    const chunks = []; let n = 0, tooBig = false;
+    for await (const c of req) { n += c.length; if (n > 3_000_000) { tooBig = true; break; } chunks.push(c); }
+    if (tooBig || n < 1000) return send(res, 400, { error: tooBig ? "That recording is too long." : "Nothing was heard." });
+    try {
+      const form = new FormData();
+      form.append("model_id", STT_MODEL);
+      form.append("tag_audio_events", "false");
+      const lang = String(url.searchParams.get("lang") || ""); if (/^[a-z]{2,3}$/.test(lang)) form.append("language_code", lang);
+      form.append("file", new Blob([Buffer.concat(chunks)], { type: String(req.headers["content-type"] || "audio/wav") }), "q.wav");
+      const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": EL_KEY }, body: form, signal: AbortSignal.timeout(20000) });
+      const t = await r.text();
+      if (!r.ok) { log("hear failed", { status: r.status, err: t.slice(0, 200) }); return send(res, 502, { error: "Couldn't hear that. Try again." }); }
+      const j = JSON.parse(t);
+      return send(res, 200, { text: String(j.text || "").replace(/\s+/g, " ").trim().slice(0, 600), lang: j.language_code || "" });
+    } catch (e) { log("hear error", { err: e.message }); return send(res, 502, { error: "Couldn't hear that. Try again." }); }
+  }
   if (limited(ip)) return send(res, 429, { error: "Too many requests. Wait a minute." });
 
-  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!elKey() });
+  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!elKey(), hear: !!elKey() });
 
   if (req.method === "POST" && url.pathname === "/api/start") {
     const { code, role } = await body(req);
@@ -370,12 +403,29 @@ const server = http.createServer(async (req, res) => {
       } catch { return send(res, 502, { error: "Couldn't reach ElevenLabs to check the key. Try again." }); }
       fs.writeFileSync(EL_FILE, key, { mode: 0o600 }); log("admin voice key saved");
     }
+    if (b.action === "aikey") {
+      const key = String(b.key || "").trim();
+      if (!/^sk-ant-[A-Za-z0-9_\-]{20,300}$/.test(key)) return send(res, 400, { error: "That doesn't look like an AI service key. It starts with sk-ant-. Copy it again from the AI service's console (API keys)." });
+      // Checked by asking the AI service for its list of models: proves the key works, costs nothing.
+      try {
+        const r = await fetch("https://api.anthropic.com/v1/models?limit=1", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01" }, signal: AbortSignal.timeout(20000) });
+        if (!r.ok) {
+          const t = await r.text(); log("admin ai key refused", { status: r.status, err: t.slice(0, 200) });
+          return send(res, 400, { error: r.status === 401 ? "The AI service didn't accept this key. Check you copied all of it." :
+            r.status === 403 ? "The key works, but it isn't allowed to use the AI service. Check its permissions." : `The AI service answered ${r.status}. Try again.` });
+        }
+      } catch { return send(res, 502, { error: "Couldn't reach the AI service to check the key. Try again." }); }
+      fs.writeFileSync(AI_FILE, key, { mode: 0o600 }); log("admin ai key saved");
+      for (const t of [...sessions.keys()]) for (const br of sessions.get(t).brains.values()) br.stop(); // next question uses the new key
+    }
+    if (b.action === "aikeyoff") { fs.rmSync(AI_FILE, { force: true }); log("admin ai key removed"); }
     if (b.action === "voicekeyoff") { fs.rmSync(EL_FILE, { force: true }); log("admin voice key removed"); }
     if (b.action === "off") fs.writeFileSync(path.join(STATE, "OFF"), "");
     if (b.action === "on") fs.rmSync(path.join(STATE, "OFF"), { force: true });
     const codes = Object.entries(readCodes()).map(([code, v]) => ({ code, ...v })).sort((x, y) => y.created.localeCompare(x.created));
     return send(res, 200, { codes, paused: paused(), live: sessions.size, today: startsToday(),
-      voice: { on: !!elKey(), saved: elSaved(), fromSettings: !elSaved() && !!process.env.ELEVENLABS_API_KEY }, needCode: NEED_CODE });
+      voice: { on: !!elKey(), saved: elSaved(), fromSettings: !elSaved() && !!process.env.ELEVENLABS_API_KEY },
+      ai: { on: !!aiKey(), saved: aiSaved(), fromSettings: !aiSaved() && !!process.env.ANTHROPIC_API_KEY }, needCode: NEED_CODE });
   }
 
   if (req.method === "POST" && url.pathname === "/api/end") {

@@ -1,0 +1,29 @@
+name: Build Vaani for Windows
+
+# Builds the Windows installer (Vaani-Setup-<version>.exe) on a Windows machine. It holds no keys: the app talks to
+# Vaani's server, which keeps the AI key and the voice key. Download the installer from this run's "Artifacts".
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop-windows.yml"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install build tools
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build the installer
+        working-directory: desktop
+        run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vaani-Windows-installer
+          path: desktop/dist/*.exe
+          retention-days: 30

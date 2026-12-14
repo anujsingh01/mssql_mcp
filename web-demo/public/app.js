@@ -67,7 +67,7 @@ function openTalk() {
   $("home").hidden = true; $("talk").hidden = false;
   $("timer").hidden = false; $("whopill").hidden = false;
   drawSide(); tick(); st.clock = setInterval(tick, 1000);
-  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) { $("mic").hidden = true; $("state").textContent = "Type your question below"; $("heard").textContent = "This browser can't listen. Chrome, Edge or Safari can."; }
+  if (!canListen()) { $("mic").hidden = true; $("state").textContent = "Type your question below"; $("heard").textContent = "This browser can't listen. Chrome, Edge or Safari can."; }
 }
 function drawSide() {
   const role = ROLES.find((r) => r.id === st.role);
@@ -76,7 +76,7 @@ function drawSide() {
   for (const r of ROLES) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = r.label; b.setAttribute("aria-pressed", String(r.id === st.role));
-    b.onclick = () => { if (st.busy) return; st.role = r.id; drawSide(); $("answer").hidden = true; $("heard").textContent = ""; $("state").textContent = Rec ? "Tap the microphone and ask" : "Type your question below"; };
+    b.onclick = () => { if (st.busy) return; st.role = r.id; drawSide(); $("answer").hidden = true; $("heard").textContent = ""; $("state").textContent = canListen() ? "Tap the microphone and ask" : "Type your question below"; };
     sw.append(b);
   }
   const tr = $("tries"); tr.textContent = "";
@@ -120,7 +120,7 @@ async function ask(question) {
     const j = await r.json();
     if (j.ended) return finish();
     if (st.ignoreAnswer) { st.ignoreAnswer = false; return; }  // they said "stop" while it was working
-    if (!r.ok || j.error) { $("state").textContent = Rec ? "Tap the microphone and ask" : "Type your question below"; $("askerr").textContent = j.error || "Something went wrong. Try again."; return; }
+    if (!r.ok || j.error) { $("state").textContent = canListen() ? "Tap the microphone and ask" : "Type your question below"; $("askerr").textContent = j.error || "Something went wrong. Try again."; return; }
     st.asked = j.asked || st.asked + 1; st.rolesUsed.add(st.role);
     showAnswer(j);
     $("state").textContent = st.convo ? "Vaani says (talk over her to cut in)" : "Vaani says";
@@ -159,6 +159,11 @@ const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const STOP = /^(?:ok(?:ay)?\s+)?(?:stop|stop it|stop now|please stop|wait|hold on|enough|cancel|quiet|shut up|ruko|ruk jao|ruk|bas|bas karo|chup|chup raho|रुको|रुक जाओ|बस|बस करो|चुप)[.!\s]*$/i;
 const BYE = /^(?:bye|goodbye|good bye|thank you|thanks|thank you so much|that's all|that is all|dhanyavad|shukriya|धन्यवाद|शुक्रिया)[.!\s]*$/i;
 const words = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+// The desktop app (and a browser that can't listen itself) sends each thing said to the server, which turns it
+// into words; the browser's own listening is used everywhere else.
+const DESKTOP = /VaaniDesktop/.test(navigator.userAgent);
+let useServerEars = false, serverCanHear = false;
+const canListen = () => useServerEars || (!!Rec && !DESKTOP);
 let rec = null, heardBuf = "", turnTimer = null, idleTimer = null;
 st.convo = false; st.speaking = false; st.saying = ""; st.ignoreAnswer = false;
 
@@ -205,6 +210,7 @@ function stopNow() {
   $("state").textContent = st.convo ? "Stopped. Go ahead, I'm listening." : "Stopped";
 }
 function startRec() {
+  if (useServerEars) return earsStart();
   if (!rec || !st.convo) return;
   try { rec.start(); } catch {}
 }
@@ -218,9 +224,10 @@ if (Rec) {
     }
   };
   rec.onerror = (e) => {
+    if (e.error === "network" && serverCanHear && !useServerEars) { useServerEars = true; try { rec.abort(); } catch {} return startRec(); }
     if (e.error === "not-allowed" || e.error === "service-not-allowed") { endConvo(""); $("askerr").textContent = "The microphone is blocked. Allow it in your browser, or type below."; }
   };
-  rec.onend = () => { if (st.convo) setTimeout(startRec, 150); };  // keep listening for the whole conversation
+  rec.onend = () => { if (st.convo && !useServerEars) setTimeout(startRec, 150); };  // keep listening for the whole conversation
 }
 function startConvo() {
   st.convo = true; $("askerr").textContent = ""; unlockAudio();
@@ -230,11 +237,12 @@ function startConvo() {
 function endConvo(msg) {
   st.convo = false; clearTimeout(turnTimer); clearTimeout(idleTimer); heardBuf = "";
   try { rec?.abort(); } catch {}
+  earsStop();
   setMicLook();
   if (msg != null && !st.busy) $("state").textContent = msg || "Tap the microphone and ask";
 }
 $("mic").onclick = () => {
-  if (!rec) return;
+  if (!canListen()) return;
   if (st.speaking || st.busy) return stopNow();
   if (st.convo) endConvo("Tap the microphone and ask"); else startConvo();
 };
@@ -242,7 +250,10 @@ $("mic").onclick = () => {
 // Speaking: Vaani's own voice streamed from the server; the browser's voice only if that isn't available.
 const player = new Audio(); player.preload = "auto";
 let serverVoice = false;
-fetch("/api/status").then((r) => r.json()).then((s) => { serverVoice = !!s.voice; }).catch(() => {});
+fetch("/api/status").then((r) => r.json()).then((s) => {
+  serverVoice = !!s.voice; serverCanHear = !!s.hear;
+  useServerEars = serverCanHear && (DESKTOP || !Rec);
+}).catch(() => {});
 // A browser lets a page play sound only after a tap: play a moment of silence on the microphone tap.
 function unlockAudio() {
   try {
@@ -255,7 +266,7 @@ function unlockAudio() {
 }
 function speak(text, sayId) {
   if (!text) return;
-  st.saying = text; st.speaking = true; setMicLook();
+  st.saying = text; st.speaking = true; player.volume = 1; setMicLook();
   const done = () => { if (!st.speaking) return; st.speaking = false; st.saying = ""; setMicLook(); listeningState(); };
   if (serverVoice && sayId != null && st.token) {
     player.onended = done;
@@ -286,3 +297,92 @@ function hush() {
   if (st.speaking) { st.speaking = false; st.saying = ""; setMicLook(); }
 }
 function stopSpeaking() { hush(); }
+
+// ---------- Hearing through the server ----------
+// The microphone stays open for the whole conversation (with the computer's echo cancelling, so Vaani's own voice
+// is mostly removed). When someone starts talking, the recording begins (with a moment from just before); a short
+// pause ends it and it goes to the server to be turned into words. While Vaani is talking, a louder, longer sound
+// is needed, and her voice is turned down at once so the person knows they were heard; then "stop" stops her, a
+// new question cuts in, and her own voice coming back is ignored and she carries on at full volume.
+const ears = { stream: null, ctx: null, src: null, node: null, pre: [], cur: null, voiced: 0, quiet: 0, noise: 0.004, chain: Promise.resolve() };
+const RATE = 16000, FRAME = 512, FRAME_S = FRAME / RATE;
+async function earsStart() {
+  if (ears.stream || !st.convo) return;
+  try {
+    ears.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  } catch {
+    endConvo(""); $("askerr").textContent = "The microphone is blocked. Allow it, or type below."; return;
+  }
+  if (!st.convo) return earsStop();
+  ears.ctx = new AudioContext({ sampleRate: RATE });
+  ears.src = ears.ctx.createMediaStreamSource(ears.stream);
+  ears.node = ears.ctx.createScriptProcessor(FRAME, 1, 1);
+  ears.node.onaudioprocess = (e) => earsFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
+  const mute = ears.ctx.createGain(); mute.gain.value = 0;   // keeps the processor running without playing the mic back
+  ears.src.connect(ears.node); ears.node.connect(mute); mute.connect(ears.ctx.destination);
+  ears.pre = []; ears.cur = null; ears.voiced = 0;
+}
+function earsStop() {
+  try { ears.node?.disconnect(); ears.src?.disconnect(); } catch {}
+  try { ears.stream?.getTracks().forEach((t) => t.stop()); } catch {}
+  try { ears.ctx?.close(); } catch {}
+  Object.assign(ears, { stream: null, ctx: null, src: null, node: null, pre: [], cur: null, voiced: 0, quiet: 0 });
+}
+function earsFrame(f) {
+  let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+  const rms = Math.sqrt(sum / f.length);
+  const thr = st.speaking ? Math.max(ears.noise * 6, 0.035) : Math.max(ears.noise * 3, 0.012);
+  if (!ears.cur) {
+    ears.pre.push(f); if (ears.pre.length > 16) ears.pre.shift();          // about half a second kept from before
+    if (rms > thr) ears.voiced++; else { ears.voiced = 0; ears.noise = Math.min(0.05, ears.noise * 0.97 + rms * 0.03); }
+    if (ears.voiced >= (st.speaking ? 9 : 4)) {                             // about 0.3 s of voice (0.13 s when quiet)
+      ears.cur = ears.pre.slice(); ears.pre = []; ears.quiet = 0; ears.voiced = 0;
+      if (st.speaking) player.volume = 0.25;
+      clearTimeout(idleTimer);
+      if (!st.speaking && !st.busy) $("state").textContent = "Hearing you…";
+    }
+    return;
+  }
+  ears.cur.push(f);
+  ears.quiet = rms > thr * 0.7 ? 0 : ears.quiet + 1;
+  if (ears.quiet * FRAME_S >= 0.85 || ears.cur.length * FRAME_S >= 20) {
+    const frames = ears.cur; ears.cur = null;
+    const wav = toWav(frames.slice(0, frames.length - Math.max(0, ears.quiet - 8)));
+    ears.chain = ears.chain.then(() => earsSend(wav));
+  }
+}
+function toWav(frames) {
+  const n = frames.reduce((a, f) => a + f.length, 0), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  let o = 44; for (const f of frames) for (let i = 0; i < f.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, f[i])) * 0x7fff, true);
+  return new Blob([buf], { type: "audio/wav" });
+}
+async function earsSend(wav) {
+  let text = "";
+  try {
+    const r = await fetch(`/api/hear?token=${encodeURIComponent(st.token || "")}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav });
+    const j = await r.json();
+    if (j.ended) return finish();
+    text = r.ok ? String(j.text || "").trim() : "";
+    if (!r.ok && j.error && !st.speaking && !st.busy) $("askerr").textContent = j.error;
+  } catch {}
+  if (st.speaking) player.volume = 1;
+  clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (st.convo && !st.busy && !st.speaking) endConvo("I'll stop listening now. Tap the microphone to talk again."); }, 45000);
+  if (!st.convo) return;
+  if (!text || /^\(.*\)$/.test(text)) { if (!st.speaking && !st.busy) listeningState(); return; }
+  heardWhole(text);
+}
+// One complete thing the person said.
+function heardWhole(t) {
+  if (STOP.test(t)) return stopNow();
+  if (st.speaking) {
+    if (isEcho(t) || words(t).length < 2) return;   // her own voice, or a stray sound: she carries on
+    hush();                                         // the person cut in with something new
+  }
+  if (st.busy) return;
+  if (BYE.test(t)) { $("heard").textContent = t; return endConvo("Bye! Tap the microphone to talk again."); }
+  $("askerr").textContent = "";
+  ask(t);
+}

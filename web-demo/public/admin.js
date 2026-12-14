@@ -9,8 +9,13 @@ function draw(j) {
   $("stats").textContent = `${j.live} visitor${j.live === 1 ? "" : "s"} talking now · ${j.today} session${j.today === 1 ? "" : "s"} started today · demo ${j.paused ? "paused" : "running"}`;
   $("pause").textContent = j.paused ? "Resume the demo" : "Pause the demo";
   const v = j.voice || {};
-  $("voicestate").textContent = v.on ? (v.saved ? `On: visitors hear Vaani's own voice. Key saved ${new Date(v.saved).toLocaleString()}.` : "On: visitors hear Vaani's own voice (key set in the server settings).")
+  $("voicestate").textContent = v.on ? (v.saved ? `On: visitors hear Vaani's own voice and the desktop app can hear them. Key saved ${new Date(v.saved).toLocaleString()}.` : "On: visitors hear Vaani's own voice (key set in the server settings).")
     : "Off: visitors hear the browser's voice. Paste an ElevenLabs key to turn on Vaani's own voice.";
+  const ai = j.ai || {};
+  $("aistate").textContent = ai.on ? (ai.saved ? `On: Vaani answers with this server's key. Key saved ${new Date(ai.saved).toLocaleString()}.` : "On: Vaani answers with the key in the server settings.")
+    : "Off: Vaani can't answer questions. Paste the AI service key to turn her on.";
+  $("aisave").textContent = ai.on ? "Replace key" : "Save key";
+  $("aioff").hidden = !ai.saved;
   $("voicesave").textContent = v.on ? "Replace key" : "Save key";
   $("voiceoff").hidden = !v.saved;
   const box = $("list"); box.textContent = "";
@@ -48,3 +53,13 @@ $("voiceform").onsubmit = async (e) => {
   finally { $("voicesave").disabled = false; }
 };
 $("voiceoff").onclick = async () => { if (!confirm("Remove the voice key? Visitors will hear the browser's voice.")) return; try { draw(await call("voicekeyoff")); } catch (err) { alert(err.message); } };
+$("aiform").onsubmit = async (e) => {
+  e.preventDefault(); $("aierr").textContent = "";
+  const key = $("aikey").value.trim();
+  if (!key) { $("aierr").textContent = "Paste the key first."; return; }
+  $("aisave").disabled = true; $("aistate").textContent = "Checking the key with the AI service…";
+  try { draw(await call("aikey", { key })); $("aikey").value = ""; }
+  catch (err) { $("aierr").textContent = err.message; draw(state); }
+  finally { $("aisave").disabled = false; }
+};
+$("aioff").onclick = async () => { if (!confirm("Remove the AI key? Vaani will use the key in the server settings, or stop answering if there is none.")) return; try { draw(await call("aikeyoff")); } catch (err) { alert(err.message); } };

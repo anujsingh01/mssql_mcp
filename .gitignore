@@ -15,3 +15,5 @@ web-demo/state/
 web-demo/*.zip
 # Baseline raw runs hold real answers and numbers
 eval/baseline-*/
+desktop/node_modules/
+desktop/dist/

@@ -1,0 +1,25 @@
+{
+  "name": "vaani-desktop",
+  "productName": "Vaani",
+  "version": "0.2.0",
+  "description": "Vaani for Windows and Mac: talks to Vaani's server. No keys on this computer.",
+  "author": "TTK Prestige",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "win": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.ttkprestige.vaani.desktop",
+    "productName": "Vaani",
+    "files": ["main.js", "offline.html", "server.json", "build/icon.png"],
+    "directories": { "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Vaani-Setup-${version}.exe", "shortcutName": "Vaani" }
+  }
+}
