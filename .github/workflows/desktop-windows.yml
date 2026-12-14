@@ -1,6 +1,6 @@
 name: Build Vaani for Windows
 
-# Builds the Windows installer (Vaani-Setup-<version>.exe) on a Windows machine. It holds no keys: the app talks to
+# Builds the Windows installer (Vaani-Setup-<version>.exe, guided, and Vaani-<version>.msi, for IT to push to many PCs) on a Windows machine. It holds no keys: the app talks to
 # Vaani's server, which keeps the AI key and the voice key. Download the installer from this run's "Artifacts".
 on:
   push:
@@ -21,9 +21,11 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build the installer
         working-directory: desktop
-        run: npx electron-builder --win nsis --x64 --publish never
+        run: npx electron-builder --win nsis msi --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: Vaani-Windows-installer
-          path: desktop/dist/*.exe
+          name: Vaani-Windows-installers
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.msi
           retention-days: 30
