@@ -20,9 +20,31 @@
   <span class="sp"></span>
   <span id="whopill" class="pill quiet" hidden></span>
   <span id="timer" class="timer" hidden aria-live="polite"></span>
+  <span id="mepill" class="pill quiet" hidden></span>
+  <button id="signout" class="linkish" style="margin-top:0" type="button" hidden>Sign out</button>
 </header>
 
 <main>
+  <!-- 0. Sign in (the desktop app) -->
+  <section id="signin" class="screen" hidden>
+    <form id="signinform" class="signcard" novalidate>
+      <span class="brand"><svg class="vmark" aria-hidden="true"><use href="#vaani-mark"/></svg><span class="wordmark">Vaani</span></span>
+      <h1>Sign in</h1>
+      <p class="lead">Use your Voice to Tick account.</p>
+      <label for="siemail">Work email</label>
+      <input id="siemail" type="email" autocomplete="username" spellcheck="false" placeholder="ravi@company.com">
+      <label for="sipass">Password</label>
+      <input id="sipass" type="password" autocomplete="current-password">
+      <div id="sicodewrap" hidden>
+        <label for="sicode">Code from your authenticator app</label>
+        <input id="sicode" inputmode="numeric" autocomplete="one-time-code" placeholder="123 456">
+      </div>
+      <button class="primary" type="submit" id="sibtn">Sign in</button>
+      <p id="sierr" class="err" role="alert"></p>
+      <p class="small">You stay signed in on this computer for 30 days. No keys are kept here.</p>
+    </form>
+  </section>
+
   <!-- 1. Home -->
   <section id="home" class="screen">
     <h1>Talk to your business</h1>

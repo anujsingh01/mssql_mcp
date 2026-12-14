@@ -18,6 +18,7 @@ function draw(j) {
   $("aioff").hidden = !ai.saved;
   $("voicesave").textContent = v.on ? "Replace key" : "Save key";
   $("voiceoff").hidden = !v.saved;
+  drawPeople(j);
   const box = $("list"); box.textContent = "";
   for (const c of j.codes) {
     const row = document.createElement("div"); row.className = "answer"; row.style.padding = "10px 14px"; row.style.marginBottom = "8px";
@@ -63,3 +64,32 @@ $("aiform").onsubmit = async (e) => {
   finally { $("aisave").disabled = false; }
 };
 $("aioff").onclick = async () => { if (!confirm("Remove the AI key? Vaani will use the key in the server settings, or stop answering if there is none.")) return; try { draw(await call("aikeyoff")); } catch (err) { alert(err.message); } };
+
+function drawPeople(j) {
+  $("peoplebox").hidden = !j.signin;
+  const box = $("people"); box.textContent = "";
+  if (!j.signin) return;
+  if (!(j.people || []).length) { const p = document.createElement("p"); p.className = "small"; p.textContent = "Nobody has signed in yet."; box.append(p); return; }
+  for (const p of j.people) {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line, #e5e7eb)";
+    const who = document.createElement("div"); who.style.flex = "1"; who.style.minWidth = "200px";
+    const n = document.createElement("b"); n.textContent = p.name || p.email;
+    const sub = document.createElement("div"); sub.className = "small";
+    sub.textContent = [p.email, p.company, p.vttRole && `Voice to Tick: ${p.vttRole}`, p.lastSeen && `last signed in ${new Date(p.lastSeen).toLocaleString()}`].filter(Boolean).join(" · ");
+    who.append(n, sub);
+    const sel = document.createElement("select"); sel.setAttribute("aria-label", `What ${p.name || p.email} may see`); sel.disabled = p.off;
+    for (const [id, label] of [["", "Tasks only (no figures)"], ...j.views.map((v) => [v.id, v.label])]) {
+      const o = document.createElement("option"); o.value = id; o.textContent = label; o.selected = (p.view || "") === id; sel.append(o);
+    }
+    sel.onchange = async () => { try { draw(await call("setview", { email: p.email, view: sel.value || null })); } catch (err) { alert(err.message); draw(state); } };
+    const sw = document.createElement("button"); sw.type = "button"; sw.className = "linkish"; sw.style.marginTop = "0";
+    sw.textContent = p.off ? "Switch on" : "Switch off";
+    sw.onclick = async () => {
+      if (!p.off && !confirm(`Switch off ${p.name || p.email}? They are signed out of Vaani at once and can't sign in again until you switch them on.`)) return;
+      try { draw(await call(p.off ? "personon" : "personoff", { email: p.email })); } catch (err) { alert(err.message); }
+    };
+    const st = document.createElement("span"); st.className = "pill" + (p.off ? " quiet" : ""); st.textContent = p.off ? "switched off" : p.signedIn ? "signed in" : "signed out";
+    row.append(who, sel, st, sw); box.append(row);
+  }
+}

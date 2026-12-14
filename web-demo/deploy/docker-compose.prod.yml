@@ -14,6 +14,8 @@ services:
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}  # Vaani's own voice; without it the browser's voice is used
       DEMO_VOICE_ID: ${DEMO_VOICE_ID:-UQYXRSVud1Yrbq8pDr7d}
       DEMO_CODES: ${DEMO_CODES:-}
+      VTT_INTERNAL_URL: ${VTT_INTERNAL_URL:-}      # Voice to Tick on this VM (e.g. http://ai-vtt:8787); empty = no sign-in, open demo only
+      SIGNIN_DAYS: ${SIGNIN_DAYS:-30}
     volumes:
       - state:/data                               # demo codes and the log
     networks: [edge]

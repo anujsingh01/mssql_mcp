@@ -14,6 +14,7 @@ import readline from "node:readline";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { accounts } from "./accounts.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -54,6 +55,19 @@ const EL_VOICE = process.env.DEMO_VOICE_ID || "UQYXRSVud1Yrbq8pDr7d";
 const EL_MODEL = process.env.DEMO_VOICE_MODEL || "eleven_turbo_v2_5";
 const VOICE_FEEL = { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
 const MAX_Q_CHARS = 400;
+// Signed-in people (the desktop app): they sign in with their Voice to Tick account, get no demo timer, and Vaani
+// creates and follows tasks in Voice to Tick as them. Needs Voice to Tick's address on this server's network.
+const VTT_URL = (process.env.VTT_INTERNAL_URL || "").replace(/\/+$/, "");
+const SIGNIN_DAYS = Number(process.env.SIGNIN_DAYS || 30);
+// Which figures a signed-in person sees. The admin picks one per person; until then, tasks only.
+const VIEWS = {
+  owner: { key: "owner", label: "Owner", scope: "All branches and channels" },
+  finance: { key: "finance", label: "Head of Finance", scope: "All branches and channels" },
+  "sales-head": { key: "finance", label: "Sales head", scope: "All branches and channels" },
+  "branch-northgate": { key: "branch-northgate", label: "Northgate branch manager", scope: "Northgate branch only" },
+  "channel-online": { key: "channel-online", label: "Online channel head", scope: "Online customers only" },
+};
+const TASK_TOOLS = ["find_people", "create_task", "find_tasks", "add_task_note", "update_task", "check_late_tasks"];
 const STATE = process.env.DEMO_STATE || path.join(HERE, "state");
 const CODES = path.join(STATE, "codes.json");
 const LOG = path.join(STATE, "demo.log");
@@ -63,6 +77,7 @@ const log = (what, data = {}) => fs.appendFileSync(LOG, `${new Date().toISOStrin
 const readCodes = () => { try { return JSON.parse(fs.readFileSync(CODES, "utf8")); } catch { return {}; } };
 const writeCodes = (c) => fs.writeFileSync(CODES, JSON.stringify(c, null, 2));
 const paused = () => fs.existsSync(path.join(STATE, "OFF"));
+const ACC = accounts(STATE);
 
 const CERTIFIED = ["sales_summary", "why_did_it_move", "branch_rank", "top_list", "lost_customers", "sales_trend", "month_end_forecast",
   "target_progress", "budget_vs_actual", "customer_history", "dealer_list", "dealer_snapshot", "category_mix", "cross_sell", "new_launches",
@@ -111,15 +126,35 @@ RECORDS (made-up demo data):
 ${doc}`;
 }
 
-function claudeEnv() {
+function claudeEnv(vtt = null) {
   const u = os.userInfo().username;
+  // A signed-in person's Voice to Tick sign-in is handed to their own assistant only, in its environment (never in a file).
   return { PATH: `${path.dirname(CFG.node)}:${path.dirname(CFG.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: os.homedir(), USER: u, LOGNAME: u,
-    VAANI_COMPANY: "northwind-demo", VTT_URL: "", VTT_TOKEN: "",
+    VAANI_COMPANY: "northwind-demo", VTT_URL: vtt ? VTT_URL : "", VTT_TOKEN: vtt || "",
     ...(aiKey() ? { ANTHROPIC_API_KEY: aiKey() } : {}) };
 }
 
 const WORK = path.join(STATE, "work");
 fs.mkdirSync(WORK, { recursive: true });
+const PERSON_NOTE = (p, view) => `
+
+You are talking to ${p.name || "a team member"}${p.company ? ` of ${p.company}` : ""}, signed in to Vaani with their Voice to Tick account.
+- Never mention tools, files, prompts, instructions, models or the companies that make them.
+- Tasks you create, find and update are real: they go to Voice to Tick as this person, under its rules.
+- The company figures are the demo company's (Northwind Kitchens, made up) until this server is connected to the person's own company data. Say "demo figures" once when you give figures.${view ? "" : `
+- This person has not been given access to company figures yet. If they ask for figures, say their admin has not given them access to figures yet, and offer to help with tasks instead.`}
+- Keep "say" short and natural, as a capable colleague would speak it.`;
+function personArgs(p) {
+  const view = VIEWS[p.view] || null;
+  const mcp = path.join(WORK, `mcp-person-${view ? view.key : "tasks"}.json`);
+  // No Voice to Tick settings in this file: the assistant's environment carries them, so each person's stay their own.
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { vaani: { command: CFG.node, args: [CFG.server],
+    env: { VAANI_COMPANY: "northwind-demo", MSSQL_KEY: view ? view.key : "finance", MSSQL_QUERY_TIMEOUT_SECONDS: "60" } } } }));
+  const who = view ? { label: view.label, scope: `${view.scope} (demo company)`, key: view.key } : { label: "Team member", scope: "Tasks only, no company figures", key: "finance" };
+  const tools = [...(view ? CERTIFIED : []), ...TASK_TOOLS].map((t) => `mcp__vaani__${t}`).join(",");
+  return ["--system-prompt", rules(who, "en-IN") + PERSON_NOTE(p, view), "--mcp-config", mcp, "--allowedTools", tools,
+    "--tools", "ToolSearch", "--disallowedTools", BUILTINS_OFF, "--strict-mcp-config", "--model", CFG.model || "sonnet", "--effort", "low", "--no-session-persistence"];
+}
 function argsFor(roleId) {
   const role = ROLES[roleId];
   const common = ["--tools", "ToolSearch", "--disallowedTools", BUILTINS_OFF, "--strict-mcp-config", "--model", CFG.model || "sonnet", "--effort", "low", "--no-session-persistence"];
@@ -138,10 +173,10 @@ function argsFor(roleId) {
 
 // One warm assistant per visitor per role, so follow-up questions keep their context.
 class Brain {
-  constructor(roleId) {
+  constructor(roleId, who = null) {
     this.roleId = roleId; this.queue = []; this.cur = null; this.dead = false; this.used = Date.now();
-    this.proc = spawn(CFG.claude, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...argsFor(roleId)],
-      { cwd: WORK, env: claudeEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    this.proc = spawn(CFG.claude, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...(who ? personArgs(who.person) : argsFor(roleId))],
+      { cwd: WORK, env: claudeEnv(who ? who.vtt : null), stdio: ["pipe", "pipe", "pipe"] });
     this.err = "";
     this.proc.stderr.on("data", (d) => { this.err = (this.err + d).slice(-2000); });
     this.proc.on("error", (e) => log("spawn error", { e: e.message }));
@@ -153,7 +188,7 @@ class Brain {
     });
     readline.createInterface({ input: this.proc.stdout }).on("line", (l) => this.onLine(l));
     // Load the tools now, so the visitor's first question doesn't wait for them.
-    this.ask(ROLES[roleId].records ? 'Get ready: load the calculate tool and reply with only {"say": "ready"}.' : 'Get ready: load your tools and reply with only {"say": "ready"}.');
+    this.ask(ROLES[roleId]?.records ? 'Get ready: load the calculate tool and reply with only {"say": "ready"}.' : 'Get ready: load your tools and reply with only {"say": "ready"}.');
   }
   ask(text) { this.used = Date.now(); return new Promise((resolve) => { this.queue.push({ text, resolve, tools: [] }); this.pump(); }); }
   pump() {
@@ -216,7 +251,18 @@ function endSession(token, why) {
   sessions.delete(token);
   log("session end", { code: s.code, why, asked: s.asked });
 }
-setInterval(() => { for (const [t, s] of sessions) if (Date.now() > s.ends + 15000) endSession(t, "time up"); }, 5000);
+setInterval(() => {
+  for (const [t, s] of sessions) {
+    if (Date.now() > s.ends + 15000) endSession(t, "time up");
+    else if (s.who && Date.now() - s.used > 30 * 60000) endSession(t, "idle"); // the app starts a new one when needed
+  }
+}, 5000);
+const endPerson = (email) => { for (const [t, s] of sessions) if (s.who?.email === email) endSession(t, "access changed"); };
+const vttCall = (p, opts = {}, token = null, ip = "") => fetch(VTT_URL + p, { ...opts, signal: AbortSignal.timeout(20000),
+  headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { "x-forwarded-for": ip } : {}), ...(opts.headers || {}) } });
+const meOut = (email) => { const p = ACC.person(email) || {}; const v = VIEWS[p.view]; return { name: p.name || email, email, company: p.company || "", view: p.view || null, viewLabel: v ? v.label : "Tasks only" }; };
+const bearer = (req) => String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+const signinFails = new Map();
 function brainFor(s, roleId) {
   let b = s.brains.get(roleId);
   if (!b || b.dead) {
@@ -224,7 +270,7 @@ function brainFor(s, roleId) {
       const [oldRole, old] = [...s.brains.entries()].sort((x, y) => x[1].used - y[1].used)[0];
       old.stop(); s.brains.delete(oldRole);
     }
-    b = new Brain(roleId); s.brains.set(roleId, b);
+    b = new Brain(roleId, s.who || null); s.brains.set(roleId, b);
   }
   return b;
 }
@@ -295,7 +341,63 @@ const server = http.createServer(async (req, res) => {
   }
   if (limited(ip)) return send(res, 429, { error: "Too many requests. Wait a minute." });
 
-  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!elKey(), hear: !!elKey() });
+  if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { paused: paused(), minutes: SESSION_MIN, book: BOOK_URL, codes: NEED_CODE, voice: !!elKey(), hear: !!elKey(), signin: !!VTT_URL });
+
+  // ---- Signing in with a Voice to Tick account ----
+  if (req.method === "POST" && url.pathname === "/api/signin") {
+    if (!VTT_URL) return send(res, 404, { error: "Signing in isn't switched on for this server." });
+    const b = await body(req), email = String(b.email || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !b.password) return send(res, 400, { error: "Enter your work email and password." });
+    const fails = (signinFails.get(email) || []).filter((t) => Date.now() - t < 15 * 60000);
+    if (fails.length >= 8) return send(res, 429, { error: "Too many tries. Wait 15 minutes and try again." });
+    let r, j = {};
+    try {
+      r = await vttCall("/v1/auth/device", { method: "POST", body: JSON.stringify({ email, password: String(b.password), ...(b.code ? { code: String(b.code).replace(/\s+/g, "") } : {}), deviceName: "Vaani" }) }, null, ip);
+      j = await r.json().catch(() => ({}));
+    } catch { return send(res, 502, { error: "Couldn't reach Voice to Tick. Try again in a minute." }); }
+    if (!r.ok) {
+      const needCode = j.needCode || j.code === "need_code" || /code/i.test(String(j.error || j.message || ""));
+      if (!needCode || b.code) { fails.push(Date.now()); signinFails.set(email, fails); }
+      log("signin refused", { email, status: r.status });
+      if (needCode) return send(res, 401, { needCode: true, error: b.code ? (j.error || j.message || "That code is not right.") : "Enter the code from your authenticator app." });
+      return send(res, r.status === 403 ? 403 : 401, { error: r.status === 401 ? "That email and password don't match a Voice to Tick account." : (j.error || j.message || "Voice to Tick didn't accept that sign-in.") });
+    }
+    if (!j.token || !j.me || j.me === "suspended") return send(res, 403, { error: "This Voice to Tick account is suspended. Ask your admin." });
+    const me = j.me;
+    const person = ACC.update(email, { name: String(me.name || email).slice(0, 80), company: String(me.companyName || me.company?.name || me.company || "").slice(0, 80),
+      vttRole: String(me.role || ""), lastSeen: new Date().toISOString() });
+    if (person.off) { vttCall("/v1/auth/logout", { method: "POST", body: "{}" }, j.token).catch(() => {}); return send(res, 403, { error: "Your access to Vaani is switched off. Ask your admin." }); }
+    signinFails.delete(email);
+    const { ticket, expires } = ACC.start(email, j.token, SIGNIN_DAYS);
+    log("signin", { email, view: person.view });
+    return send(res, 200, { ticket, expires, me: meOut(email) });
+  }
+  if (req.method === "GET" && url.pathname === "/api/me") {
+    const acc = ACC.check(bearer(req));
+    if (!acc) return send(res, 401, { error: "Sign in again.", signin: true });
+    return send(res, 200, { me: meOut(acc.email) });
+  }
+  if (req.method === "POST" && url.pathname === "/api/signout") {
+    const t = bearer(req), acc = ACC.check(t), vtt = ACC.end(t);
+    if (vtt) vttCall("/v1/auth/logout", { method: "POST", body: "{}" }, vtt).catch(() => {});
+    if (acc) log("signout", { email: acc.email });
+    return send(res, 200, { ok: true });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/start" && bearer(req)) {
+    const acc = ACC.check(bearer(req));
+    if (!acc) return send(res, 401, { error: "Sign in again.", signin: true });
+    if (paused()) return send(res, 503, { error: "Vaani is paused right now. Try again later." });
+    if ([...sessions.values()].filter((x) => x.who).length >= 50) return send(res, 503, { error: "Vaani is busy. Try again in a few minutes." });
+    for (const [t, x] of sessions) if (x.who?.email === acc.email && x.app === bearer(req)) endSession(t, "new start"); // one live session per sign-in
+    const token = crypto.randomBytes(24).toString("hex");
+    const s = { code: `person:${acc.email}`, ends: acc.expires, asked: 0, brains: new Map(), busy: false, used: Date.now(), app: bearer(req),
+      who: { email: acc.email, vtt: acc.vtt, person: { ...acc.person, email: acc.email } } };
+    sessions.set(token, s);
+    brainFor(s, "person");
+    log("session start", { code: s.code, ip, view: acc.person.view });
+    return send(res, 200, { token, ends: s.ends, maxQuestions: 1000, me: meOut(acc.email) });
+  }
 
   if (req.method === "POST" && url.pathname === "/api/start") {
     const { code, role } = await body(req);
@@ -321,29 +423,31 @@ const server = http.createServer(async (req, res) => {
     const s = sessions.get(String(token || ""));
     if (!s) return send(res, 401, { error: "Your session has ended.", ended: true });
     if (Date.now() > s.ends) { endSession(token, "time up"); return send(res, 401, { error: "Your time is up.", ended: true }); }
-    if (!ROLES[role]) return send(res, 400, { error: "Pick who to talk to first." });
-    if (!available(role)) return send(res, 200, { error: "This person isn't set up in this demo yet. Try Sales head, Finance or the Branch manager." });
+    if (s.who) { s.used = Date.now(); if (!ACC.check(s.app)) { endSession(token, "signed out"); return send(res, 401, { error: "Sign in again.", ended: true, signin: true }); } }
+    const roleId = s.who ? "person" : role;
+    if (!s.who && !ROLES[role]) return send(res, 400, { error: "Pick who to talk to first." });
+    if (!s.who && !available(role)) return send(res, 200, { error: "This person isn't set up in this demo yet. Try Sales head, Finance or the Branch manager." });
     const q = String(question || "").replace(/\s+/g, " ").trim();
     if (!q) return send(res, 400, { error: "Ask a question first." });
     if (q.length > MAX_Q_CHARS) return send(res, 400, { error: "That's a long one. Keep questions under 400 characters." });
-    if (s.asked >= MAX_QUESTIONS) return send(res, 429, { error: "You've reached the question limit for this session." });
+    if (!s.who && s.asked >= MAX_QUESTIONS) return send(res, 429, { error: "You've reached the question limit for this session." });
     if (s.busy) return send(res, 429, { error: "Vaani is still answering your last question." });
     s.busy = true; s.asked++;
     try {
       const today = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
-      const when = ROLES[role].records ? "(It is now the time of the records: Monday 30 November 2026, 9:00 am. Treat that as now.)" : "(For this demo, today is Monday 30 November 2026 and the company data runs to that day. \"This month\" means November 2026.)";
-      const brain = brainFor(s, role);
+      const when = ROLES[roleId]?.records ? "(It is now the time of the records: Monday 30 November 2026, 9:00 am. Treat that as now.)" : "(For this demo, today is Monday 30 November 2026 and the company data runs to that day. \"This month\" means November 2026.)";
+      const brain = brainFor(s, roleId);
       let r = await brain.ask(`${when}\n${q}`);
       if (!r.error && !/\b(?:I can't|I cannot|I can only)\b/.test(parseSpec(r.text).say)) {
-        const doc = ROLES[role].records ? fs.readFileSync(path.join(HERE, "data", ROLES[role].records), "utf8") : "";
+        const doc = ROLES[roleId]?.records ? fs.readFileSync(path.join(HERE, "data", ROLES[roleId].records), "utf8") : "";
         const bad = figureIssues(parseSpec(r.text), [doc, ...(r.results || [])]);
         if (bad.length) {
-          log("figure check", { code: s.code, role, bad });
+          log("figure check", { code: s.code, role: roleId, bad });
           const again = await brain.ask(`Before this is shown: these figures in "say" don't match the records or your calculations: ${bad.join(", ")}. Correct them using your calculated results and reply again with the complete JSON object.`);
           if (!again.error && parseSpec(again.text).headline) r = { ...again, tools: [...r.tools, ...again.tools], ms: r.ms + again.ms };
         }
       }
-      log("ask", { code: s.code, role, q, ms: r.ms, tools: r.tools, error: r.error });
+      log("ask", { code: s.code, role: roleId, q, ms: r.ms, tools: r.tools, error: r.error });
       if (r.error) return send(res, 200, { error: r.error });
       const spec = publicSpec(parseSpec(r.text));
       (s.says ||= []).push(spec.say || "");
@@ -420,12 +524,31 @@ const server = http.createServer(async (req, res) => {
     }
     if (b.action === "aikeyoff") { fs.rmSync(AI_FILE, { force: true }); log("admin ai key removed"); }
     if (b.action === "voicekeyoff") { fs.rmSync(EL_FILE, { force: true }); log("admin voice key removed"); }
+    if (b.action === "setview" || b.action === "personoff" || b.action === "personon") {
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!ACC.person(email)) return send(res, 404, { error: "That person hasn't signed in yet." });
+      if (b.action === "setview") {
+        const view = b.view ? String(b.view) : null;
+        if (view && !VIEWS[view]) return send(res, 400, { error: "Pick a view from the list." });
+        ACC.update(email, { view }); log("admin set view", { email, view });
+      }
+      if (b.action === "personoff") {
+        ACC.update(email, { off: true });
+        for (const t of ACC.endAll(email)) vttCall("/v1/auth/logout", { method: "POST", body: "{}" }, t).catch(() => {});
+        log("admin switched off", { email });
+      }
+      if (b.action === "personon") { ACC.update(email, { off: false }); log("admin switched on", { email }); }
+      endPerson(email); // their next question starts afresh with the new access
+    }
     if (b.action === "off") fs.writeFileSync(path.join(STATE, "OFF"), "");
     if (b.action === "on") fs.rmSync(path.join(STATE, "OFF"), { force: true });
     const codes = Object.entries(readCodes()).map(([code, v]) => ({ code, ...v })).sort((x, y) => y.created.localeCompare(x.created));
     return send(res, 200, { codes, paused: paused(), live: sessions.size, today: startsToday(),
       voice: { on: !!elKey(), saved: elSaved(), fromSettings: !elSaved() && !!process.env.ELEVENLABS_API_KEY },
-      ai: { on: !!aiKey(), saved: aiSaved(), fromSettings: !aiSaved() && !!process.env.ANTHROPIC_API_KEY }, needCode: NEED_CODE });
+      ai: { on: !!aiKey(), saved: aiSaved(), fromSettings: !aiSaved() && !!process.env.ANTHROPIC_API_KEY },
+      signin: !!VTT_URL, views: Object.entries(VIEWS).map(([id, v]) => ({ id, label: v.label })),
+      people: Object.entries(ACC.people()).map(([email, v]) => ({ email, name: v.name, company: v.company, vttRole: v.vttRole, view: v.view, off: !!v.off,
+        firstSeen: v.firstSeen, lastSeen: v.lastSeen, signedIn: ACC.signedIn(email) })).sort((x, y) => String(y.lastSeen).localeCompare(String(x.lastSeen))), needCode: NEED_CODE });
   }
 
   if (req.method === "POST" && url.pathname === "/api/end") {

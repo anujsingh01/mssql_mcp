@@ -34,6 +34,7 @@ const fromLink = new URLSearchParams(location.search).get("code");
 if (fromLink) $("code").value = fromLink;
 
 fetch("/api/status").then((r) => r.json()).then((s) => {
+  if (s.signin && (/VaaniDesktop/.test(navigator.userAgent) || new URLSearchParams(location.search).has("signin"))) return signedInStart();
   if (s.paused) $("starterr").textContent = "The demo is paused right now. Try again later.";
   st.needCode = !!s.codes;
   $("code").hidden = !st.needCode;
@@ -64,12 +65,16 @@ $("code").oninput = () => { $("starterr").textContent = ""; };
 
 // ---------- Talking ----------
 function openTalk() {
-  $("home").hidden = true; $("talk").hidden = false;
-  $("timer").hidden = false; $("whopill").hidden = false;
+  $("home").hidden = true; $("signin").hidden = true; $("talk").hidden = false;
+  $("timer").hidden = !!st.person; $("whopill").hidden = !!st.person;
+  $("mepill").hidden = $("signout").hidden = !st.person;
+  if (st.person) $("mepill").textContent = `${st.person.name} · ${st.person.viewLabel}`;
+  $("endbtn").hidden = !!st.person;
   drawSide(); tick(); st.clock = setInterval(tick, 1000);
   if (!canListen()) { $("mic").hidden = true; $("state").textContent = "Type your question below"; $("heard").textContent = "This browser can't listen. Chrome, Edge or Safari can."; }
 }
 function drawSide() {
+  if (st.person) return drawPersonSide();
   const role = ROLES.find((r) => r.id === st.role);
   $("whopill").textContent = `Talking to: ${role.label}`;
   const sw = $("switch"); sw.textContent = "";
@@ -87,6 +92,7 @@ function drawSide() {
   }
 }
 function tick() {
+  if (st.person) return;
   const left = Math.max(0, st.ends - Date.now()), m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
   $("timer").textContent = `${m}:${String(s).padStart(2, "0")} left`;
   $("timer").classList.toggle("low", left < 60000);
@@ -117,8 +123,10 @@ async function ask(question) {
   const slow = setTimeout(() => { $("state").textContent = "Checking the numbers…"; }, 6000);
   try {
     const r = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: st.token, role: st.role, question: q }) });
-    const j = await r.json();
-    if (j.ended) return finish();
+    let j = await r.json();
+    if (j.ended && st.person && !j.signin && !st.retried) { st.retried = true; st.busy = false; if (await startPersonSession()) return await ask(q); return; }
+    st.retried = false;
+    if (j.ended) return st.person ? signOutHere("Your sign-in has ended. Sign in again.") : finish();
     if (st.ignoreAnswer) { st.ignoreAnswer = false; return; }  // they said "stop" while it was working
     if (!r.ok || j.error) { $("state").textContent = canListen() ? "Tap the microphone and ask" : "Type your question below"; $("askerr").textContent = j.error || "Something went wrong. Try again."; return; }
     st.asked = j.asked || st.asked + 1; st.rolesUsed.add(st.role);
@@ -364,7 +372,7 @@ async function earsSend(wav) {
   try {
     const r = await fetch(`/api/hear?token=${encodeURIComponent(st.token || "")}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav });
     const j = await r.json();
-    if (j.ended) return finish();
+    if (j.ended) { if (st.person) await startPersonSession(); else return finish(); }
     text = r.ok ? String(j.text || "").trim() : "";
     if (!r.ok && j.error && !st.speaking && !st.busy) $("askerr").textContent = j.error;
   } catch {}
@@ -385,4 +393,72 @@ function heardWhole(t) {
   if (BYE.test(t)) { $("heard").textContent = t; return endConvo("Bye! Tap the microphone to talk again."); }
   $("askerr").textContent = "";
   ask(t);
+}
+
+// ---------- Signed in (the desktop app): people sign in with their Voice to Tick account ----------
+// The app keeps only a sign-in ticket (no keys, no Voice to Tick password); the server does the rest.
+const TICKET = "vaani.ticket";
+const ticket = () => { try { return localStorage.getItem(TICKET) || ""; } catch { return ""; } };
+const auth = () => ({ "content-type": "application/json", authorization: `Bearer ${ticket()}` });
+function showSignin(msg) {
+  $("home").hidden = true; $("talk").hidden = true; $("end").hidden = true; $("signin").hidden = false;
+  $("mepill").hidden = $("signout").hidden = true; $("timer").hidden = $("whopill").hidden = true;
+  $("sierr").textContent = msg || "";
+  setTimeout(() => $(($("siemail").value ? "sipass" : "siemail")).focus(), 50);
+}
+async function signedInStart() {
+  if (!ticket()) return showSignin();
+  if (!(await startPersonSession())) return;
+  openTalk();
+}
+async function startPersonSession() {
+  try {
+    const r = await fetch("/api/start", { method: "POST", headers: auth(), body: "{}" });
+    const j = await r.json();
+    if (r.status === 401) { signOutHere("Your sign-in has ended. Sign in again."); return false; }
+    if (!r.ok) { showSignin(j.error || "Couldn't start Vaani. Try again."); return false; }
+    st.token = j.token; st.ends = j.ends; st.person = j.me;
+    return true;
+  } catch { showSignin("Couldn't reach Vaani. Check the internet connection and try again."); return false; }
+}
+$("signinform").onsubmit = async (e) => {
+  e.preventDefault(); $("sierr").textContent = "";
+  const email = $("siemail").value.trim(), password = $("sipass").value, code = $("sicode").value.trim();
+  if (!email || !password) { $("sierr").textContent = "Enter your work email and password."; return; }
+  $("sibtn").disabled = true;
+  try {
+    const r = await fetch("/api/signin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, code }) });
+    const j = await r.json();
+    if (j.needCode) { $("sicodewrap").hidden = false; $("sierr").textContent = j.error; $("sicode").value = ""; $("sicode").focus(); return; }
+    if (!r.ok) { $("sierr").textContent = j.error || "Couldn't sign in. Try again."; return; }
+    try { localStorage.setItem(TICKET, j.ticket); } catch {}
+    $("sipass").value = ""; $("sicode").value = ""; $("sicodewrap").hidden = true;
+    if (await startPersonSession()) openTalk();
+  } catch { $("sierr").textContent = "Couldn't reach Vaani. Check the internet connection and try again."; }
+  finally { $("sibtn").disabled = false; }
+};
+for (const id of ["siemail", "sipass", "sicode"]) $(id).oninput = () => { $("sierr").textContent = ""; };
+function signOutHere(msg) {
+  try { endConvo(null); hush(); } catch {}
+  st.person = null; st.token = null;
+  try { localStorage.removeItem(TICKET); } catch {}
+  $("answer").hidden = true; $("heard").textContent = "";
+  showSignin(msg);
+}
+$("signout").onclick = async () => {
+  const t = ticket();
+  if (t) fetch("/api/signout", { method: "POST", headers: auth(), body: "{}" }).catch(() => {});
+  signOutHere("");
+};
+function drawPersonSide() {
+  $("switch").textContent = ""; $("switch").previousElementSibling.hidden = true;
+  const figures = st.person.view
+    ? ["How are we doing this month?", "Which branch is growing fastest?", "Which customers are buying less than last year?", "Will we hit this month's target?"] : [];
+  const tasks = ["What tasks are late?", "What's pending with my team?", "Give Ravi a task to check the Northgate stock by Friday"];
+  const tr = $("tries"); tr.textContent = "";
+  for (const q of [...figures, ...tasks]) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = q;
+    b.onclick = () => ask(q);
+    tr.append(b);
+  }
 }

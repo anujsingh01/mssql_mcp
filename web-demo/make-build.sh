@@ -12,7 +12,7 @@ cp -R companies/northwind-demo "$B/companies/"
 [ -f data/companies/northwind-demo/local.sqlite ] || VAANI_COMPANY=northwind-demo DEMO_TODAY=2026-11-30 node scripts/make-demo-copy.js
 cp data/companies/northwind-demo/local.sqlite "$B/data/companies/northwind-demo/"
 if [ -d web-demo/data ]; then cp -R web-demo/data "$B/web-demo/"; else echo "Note: web-demo/data is missing, so the HR, Supply and Service roles will say they are not set up"; fi
-cp -R web-demo/public web-demo/server.mjs web-demo/calc.js web-demo/codes.mjs "$B/web-demo/"
+cp -R web-demo/public web-demo/server.mjs web-demo/accounts.mjs web-demo/calc.js web-demo/codes.mjs "$B/web-demo/"
 cp web-demo/deploy/Dockerfile web-demo/deploy/package.json "$B/"
 printf 'node_modules\n.DS_Store\n' > "$B/.dockerignore"
 # Safety check: nothing from TTK or any secret may be in the build.
